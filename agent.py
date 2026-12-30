@@ -31,9 +31,10 @@ class Agent:
 
         self.messages.append(user_message)
 
-    def run_inference_loop(self) -> None:
+    async def run_inference_loop(self) -> None:
+        print(f"[{self.name}] Starting inference")
         for _ in range(MAX_INFERENCE_CALLS):
-            result = generate_response(self.messages)
+            result = await generate_response(self.messages)
             print_full_result(result)
 
             if not result.has_tool_calls:

@@ -1,28 +1,22 @@
 import json
-import os
 import time
 from dataclasses import dataclass
 from typing import cast
 
-from dotenv import load_dotenv
-from openai import OpenAI
+from openai import AsyncOpenAI
 from openai.types.chat import (
     ChatCompletionAssistantMessageParam,
     ChatCompletionMessageParam,
     ChatCompletionToolMessageParam,
 )
 
+from config import API_KEY, BASE_URL, MODEL_ID
 from tools import tool_registry, tools
 
-load_dotenv()
-
-client = OpenAI(
-    base_url=os.environ["LM_STUDIO_BASE_URL"],
-    api_key=os.environ["LM_STUDIO_API_KEY"],
+client = AsyncOpenAI(
+    base_url=BASE_URL,
+    api_key=API_KEY,
 )
-
-models = client.models.list()
-model_id = models.data[0].id
 
 
 @dataclass
@@ -43,13 +37,13 @@ class InferenceResult:
         )
 
 
-def generate_response(
+async def generate_response(
     messages: list[ChatCompletionMessageParam],
 ) -> InferenceResult:
     start = time.perf_counter()
 
-    response = client.chat.completions.create(
-        model=model_id,
+    response = await client.chat.completions.create(
+        model=MODEL_ID,
         messages=messages,
         tools=tools,
         tool_choice="auto",
