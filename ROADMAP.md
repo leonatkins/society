@@ -2,7 +2,7 @@
 
 ## Vision
 
-Build a local-first, observable society of autonomous AI agents sharing a simulated environment. Begin with four equal agents without predetermined roles, personalities, relationships, or objectives. Allow social structures and economic behavior to emerge through interaction rather than scripting them.
+Build a local-first, observable society of autonomous AI agents sharing a simulated environment. Begin with four equal agents without predetermined roles, personalities, relationships, or objectives. Allow social structures to emerge through interaction rather than scripting them. No built-in economic system is planned.
 
 This roadmap is a proposed development sequence, not a fixed deadline or a claim that planned features already work.
 
@@ -46,7 +46,6 @@ This roadmap is a proposed development sequence, not a fixed deadline or a claim
 - [ ] Provide observation and movement tools.
 - [ ] Validate actions against world rules and agent permissions.
 - [ ] Resolve conflicting concurrent actions consistently.
-- [ ] Introduce configurable needs and resource constraints.
 
 **Exit criteria:** Agents can observe and change the same environment through validated actions without corrupting shared state.
 
@@ -60,27 +59,15 @@ This roadmap is a proposed development sequence, not a fixed deadline or a claim
 
 **Exit criteria:** A simulation can restart while preserving its authoritative state and relevant agent memories.
 
-## Phase 5 — Human interaction and governance
+## Phase 5 — Minimal human interaction
 
 - [ ] Provide human-to-agent communication.
-- [ ] Define structured requests for new capabilities, resources, or rule changes.
-- [ ] Allow the human operator to approve, reject, or attach conditions to requests.
-- [ ] Enforce decisions in the simulation rather than relying on prompt compliance.
-- [ ] Record requests, decisions, and resulting actions.
+- [ ] Provide a simple channel for agents to request operator assistance or permission.
+- [ ] Keep operator control minimal; do not implement a formal governance system or policy engine.
 
-**Exit criteria:** Agents can formally petition the operator, and approved or rejected requests have enforceable, auditable outcomes.
+**Exit criteria:** The operator and agents can communicate without requiring an elaborate governance framework.
 
-## Phase 6 — Economy and emergent society
-
-- [ ] Introduce money, ownership, expenses, and resource scarcity.
-- [ ] Support validated transfers, exchanges, and earning opportunities.
-- [ ] Enable cooperation and interdependent services without assigning fixed occupations.
-- [ ] Track economic invariants and prevent unauthorized resource creation.
-- [ ] Observe emergent relationships, roles, norms, and institutions.
-
-**Exit criteria:** Agents can independently organize exchanges and cooperation within consistent economic rules.
-
-## Phase 7 — Observation and optional external access
+## Phase 6 — Observation and optional external access
 
 - [ ] Build a local web dashboard for agent activity, messages, world state, and requests.
 - [ ] Display inference costs, latency, and resource usage.
@@ -103,4 +90,4 @@ This roadmap is a proposed development sequence, not a fixed deadline or a claim
 
 ## Current focus
 
-Phase 1: make the existing inference prototype reliable, then introduce continuous execution and waiting. Do not expand the world or economy until the agent lifecycle is stable.
+Phase 1: make the existing inference prototype reliable, then introduce continuous execution and waiting. Do not expand the world until the agent lifecycle is stable.
