@@ -9,12 +9,14 @@ from openai.types.chat import (
     ChatCompletionToolMessageParam,
 )
 
-from config import API_KEY, BASE_URL, MODEL_ID
+from config import API_KEY, BASE_URL, INFERENCE_TIMEOUT, MAX_RETRIES, MODEL_ID
 from tools import execute_tool, tools
 
 client = AsyncOpenAI(
     base_url=BASE_URL,
     api_key=API_KEY,
+    timeout=INFERENCE_TIMEOUT,
+    max_retries=MAX_RETRIES,
 )
 
 
