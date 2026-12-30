@@ -1,4 +1,6 @@
+import inspect
 from datetime import datetime
+from json import JSONDecodeError, loads
 
 from openai.types.chat import ChatCompletionToolParam
 
@@ -24,3 +26,27 @@ tools: list[ChatCompletionToolParam] = [
         },
     }
 ]
+
+
+def execute_tool(name: str, raw_arguments: str) -> str:
+    try:
+        arguments = loads(raw_arguments)
+    except JSONDecodeError as error:
+        return f"Tool execution failed (JSONDecodeError): {error}"
+
+    if not isinstance(arguments, dict):
+        return "Tool execution failed: Arguments are not a dictionary"
+
+    if name not in tool_registry:
+        return f"Tool execution failed: Tool ({name}) does not exist in registry"
+
+    function = tool_registry[name]
+
+    signature = inspect.signature(function)
+
+    try:
+        signature.bind(**arguments)
+    except TypeError as error:
+        return f"Tool execution failed (TypeError): {error}"
+
+    return function(**arguments)

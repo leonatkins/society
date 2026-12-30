@@ -1,4 +1,3 @@
-import json
 import time
 from dataclasses import dataclass
 from typing import cast
@@ -11,7 +10,7 @@ from openai.types.chat import (
 )
 
 from config import API_KEY, BASE_URL, MODEL_ID
-from tools import tool_registry, tools
+from tools import execute_tool, tools
 
 client = AsyncOpenAI(
     base_url=BASE_URL,
@@ -68,16 +67,14 @@ async def generate_response(
             if tool_call.type != "function":
                 continue
 
-            name = tool_call.function.name
-            arguments = json.loads(tool_call.function.arguments)
-
-            function = tool_registry[name]
-            result = function(**arguments)
+            content = execute_tool(
+                tool_call.function.name, tool_call.function.arguments
+            )
 
             tool_message: ChatCompletionToolMessageParam = {
                 "role": "tool",
                 "tool_call_id": tool_call.id,
-                "content": result,
+                "content": content,
             }
 
             messages.append(tool_message)
