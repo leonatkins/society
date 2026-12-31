@@ -6,7 +6,7 @@ import httpx2
 from openai import APITimeoutError
 from openai.types.chat import ChatCompletionMessageParam
 
-from agent import Agent
+from agent import Agent, InferenceOutcome
 from inference import InferenceResult
 
 
@@ -52,8 +52,9 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.INFERENCE_RECOVERY_DELAY", 0),
             patch("agent.MAX_INFERENCE_CALLS", 10),
         ):
-            await agent.run_inference_loop()
+            outcome = await agent.run_inference_loop()
 
+        self.assertEqual(outcome, InferenceOutcome.COMPLETED)
         self.assertEqual(mock_inference.await_count, 5)
 
     async def test_inference_limit(self) -> None:
@@ -75,8 +76,9 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.MAX_INFERENCE_CALLS", 3),
             patch("agent.generate_response", use_tools),
         ):
-            await agent.run_inference_loop()
+            outcome = await agent.run_inference_loop()
 
+        self.assertEqual(outcome, InferenceOutcome.LIMIT)
         self.assertEqual(use_tools.await_count, 3)
 
     async def test_unexpected_exception(self) -> None:
@@ -140,7 +142,7 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.MAX_CONSECUTIVE_FAILURES", 3),
             patch("agent.INFERENCE_RECOVERY_DELAY", 0.01),
         ):
-            await asyncio.gather(
+            jupiter_outcome, saturn_outcome = await asyncio.gather(
                 jupiter.run_inference_loop(),
                 saturn.run_inference_loop(),
             )
@@ -154,6 +156,8 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+        self.assertEqual(jupiter_outcome, InferenceOutcome.COMPLETED)
+        self.assertEqual(saturn_outcome, InferenceOutcome.COMPLETED)
         self.assertEqual(mock_inference.await_count, 3)
 
     async def test_cancellation(self) -> None:
@@ -212,6 +216,26 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.MAX_CONSECUTIVE_FAILURES", 3),
             patch("agent.INFERENCE_RECOVERY_DELAY", 0),
         ):
-            await agent.run_inference_loop()
+            outcome = await agent.run_inference_loop()
 
+        self.assertEqual(outcome, InferenceOutcome.LIMIT)
         self.assertEqual(mock_inference.await_count, 5)
+
+    async def test_failure_limit(self) -> None:
+        agent = Agent("Uranus")
+
+        timeout_error = APITimeoutError(
+            request=httpx2.Request("POST", "http://localhost:1000/v1/chat/completions")
+        )
+
+        mock_inference = AsyncMock(side_effect=[timeout_error] * 3)
+
+        with (
+            patch("agent.generate_response", mock_inference),
+            patch("agent.MAX_CONSECUTIVE_FAILURES", 3),
+            patch("agent.INFERENCE_RECOVERY_DELAY", 0),
+        ):
+            outcome = await agent.run_inference_loop()
+
+        self.assertEqual(outcome, InferenceOutcome.FAILED)
+        self.assertEqual(mock_inference.await_count, 3)

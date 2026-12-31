@@ -1,4 +1,5 @@
 import asyncio
+from enum import Enum, auto
 
 from openai import (
     APIConnectionError,
@@ -20,6 +21,12 @@ You do not need to demonstrate their usage.
 """
 
 
+class InferenceOutcome(Enum):
+    COMPLETED = auto()
+    FAILED = auto()
+    LIMIT = auto()
+
+
 class Agent:
     def __init__(self, name: str) -> None:
         self.name = name
@@ -39,7 +46,7 @@ class Agent:
 
         self.messages.append(user_message)
 
-    async def run_inference_loop(self) -> None:
+    async def run_inference_loop(self) -> InferenceOutcome:
         print(f"[{self.name}] Starting inference")
         inference_calls = 0
         consecutive_errors = 0
@@ -59,7 +66,7 @@ class Agent:
                     print(
                         f"[{self.name}] Maximum consecutive inference failure limit of {MAX_CONSECUTIVE_FAILURES} reached"
                     )
-                    break
+                    return InferenceOutcome.FAILED
 
                 await asyncio.sleep(INFERENCE_RECOVERY_DELAY)
                 continue
@@ -70,8 +77,8 @@ class Agent:
             print_full_result(result)
 
             if not result.has_tool_calls:
-                break
+                return InferenceOutcome.COMPLETED
 
             if inference_calls >= MAX_INFERENCE_CALLS:
                 print(f"Maximum iteration limit of {MAX_INFERENCE_CALLS} reached")
-                break
+                return InferenceOutcome.LIMIT
