@@ -1,0 +1,217 @@
+import asyncio
+import unittest
+from unittest.mock import AsyncMock, patch
+
+import httpx2
+from openai import APITimeoutError
+from openai.types.chat import ChatCompletionMessageParam
+
+from agent import Agent
+from inference import InferenceResult
+
+
+class TestAgent(unittest.IsolatedAsyncioTestCase):
+    async def test_recovery(self) -> None:
+        agent = Agent("Jupiter")
+
+        continuing_result = InferenceResult(
+            content=None,
+            elapsed=0.1,
+            prompt_tokens=100,
+            completion_tokens=20,
+            total_tokens=120,
+            has_tool_calls=True,
+        )
+
+        final_result = InferenceResult(
+            content="FINAL RESULT",
+            elapsed=0.1,
+            prompt_tokens=100,
+            completion_tokens=20,
+            total_tokens=120,
+            has_tool_calls=False,
+        )
+
+        timeout_error = APITimeoutError(
+            request=httpx2.Request("POST", "http://localhost:1234/v1/chat/completions")
+        )
+
+        mock_inference = AsyncMock(
+            side_effect=[
+                timeout_error,
+                timeout_error,
+                continuing_result,
+                timeout_error,
+                final_result,
+            ]
+        )
+
+        with (
+            patch("agent.generate_response", mock_inference),
+            patch("agent.MAX_CONSECUTIVE_FAILURES", 3),
+            patch("agent.INFERENCE_RECOVERY_DELAY", 0),
+            patch("agent.MAX_INFERENCE_CALLS", 10),
+        ):
+            await agent.run_inference_loop()
+
+        self.assertEqual(mock_inference.await_count, 5)
+
+    async def test_inference_limit(self) -> None:
+
+        agent = Agent("Saturn")
+
+        inference_with_tools = InferenceResult(
+            content=None,
+            elapsed=1.0,
+            prompt_tokens=100,
+            completion_tokens=100,
+            total_tokens=200,
+            has_tool_calls=True,
+        )
+
+        use_tools = AsyncMock(side_effect=[inference_with_tools] * 4)
+
+        with (
+            patch("agent.MAX_INFERENCE_CALLS", 3),
+            patch("agent.generate_response", use_tools),
+        ):
+            await agent.run_inference_loop()
+
+        self.assertEqual(use_tools.await_count, 3)
+
+    async def test_unexpected_exception(self) -> None:
+        agent = Agent("Mars")
+
+        mock_inference = AsyncMock(
+            side_effect=ValueError("Unexpected programming error")
+        )
+
+        with (
+            patch("agent.generate_response", mock_inference),
+            self.assertRaises(ValueError),
+        ):
+            await agent.run_inference_loop()
+
+        self.assertEqual(mock_inference.await_count, 1)
+
+    async def test_concurrent_recovery(self) -> None:
+        jupiter = Agent("Jupiter")
+        jupiter_failed = False
+
+        saturn = Agent("Saturn")
+
+        final_result = InferenceResult(
+            content="Final",
+            elapsed=1.0,
+            prompt_tokens=100,
+            completion_tokens=100,
+            total_tokens=200,
+            has_tool_calls=False,
+        )
+
+        timeout_error = APITimeoutError(
+            request=httpx2.Request("POST", "http://localhost:1010/v1/chat/completions")
+        )
+
+        execution_order: list[str] = []
+
+        def simulate_inference(
+            messages: list[ChatCompletionMessageParam],
+        ) -> InferenceResult:
+            nonlocal jupiter_failed
+
+            if messages is jupiter.messages:
+                if not jupiter_failed:
+                    jupiter_failed = True
+                    execution_order.append("Jupiter failed")
+                    raise timeout_error
+
+                execution_order.append("Jupiter recovered")
+
+            elif messages is saturn.messages:
+                execution_order.append("Saturn succeeded")
+
+            return final_result
+
+        mock_inference = AsyncMock(side_effect=simulate_inference)
+
+        with (
+            patch("agent.generate_response", mock_inference),
+            patch("agent.MAX_CONSECUTIVE_FAILURES", 3),
+            patch("agent.INFERENCE_RECOVERY_DELAY", 0.01),
+        ):
+            await asyncio.gather(
+                jupiter.run_inference_loop(),
+                saturn.run_inference_loop(),
+            )
+
+        self.assertEqual(
+            execution_order,
+            [
+                "Jupiter failed",
+                "Saturn succeeded",
+                "Jupiter recovered",
+            ],
+        )
+
+        self.assertEqual(mock_inference.await_count, 3)
+
+    async def test_cancellation(self) -> None:
+        agent = Agent("Neptune")
+        inference_started = asyncio.Event()
+
+        async def simulate_inference(
+            messages: list[ChatCompletionMessageParam],
+        ) -> InferenceResult:
+            inference_started.set()
+            await asyncio.sleep(10)
+            raise AssertionError("Inference should have been cancelled")
+
+        mock_inference = AsyncMock(side_effect=simulate_inference)
+
+        with patch("agent.generate_response", mock_inference):
+            inference_loop = asyncio.create_task(agent.run_inference_loop())
+            await asyncio.wait_for(inference_started.wait(), timeout=2)
+            inference_loop.cancel()
+
+            with self.assertRaises(asyncio.CancelledError):
+                await inference_loop
+
+        self.assertTrue(inference_loop.cancelled())
+        self.assertEqual(mock_inference.await_count, 1)
+
+    async def test_inference_budget(self) -> None:
+        agent = Agent("Venus")
+
+        continuing_result = InferenceResult(
+            content=None,
+            elapsed=1.0,
+            prompt_tokens=10,
+            completion_tokens=0,
+            total_tokens=10,
+            has_tool_calls=True,
+        )
+
+        timeout_error = APITimeoutError(
+            request=httpx2.Request("POST", "http://localhost:1000/v1/chat/completions")
+        )
+
+        mock_inference = AsyncMock(
+            side_effect=[
+                timeout_error,
+                continuing_result,
+                timeout_error,
+                continuing_result,
+                continuing_result,
+            ]
+        )
+
+        with (
+            patch("agent.generate_response", mock_inference),
+            patch("agent.MAX_INFERENCE_CALLS", 3),
+            patch("agent.MAX_CONSECUTIVE_FAILURES", 3),
+            patch("agent.INFERENCE_RECOVERY_DELAY", 0),
+        ):
+            await agent.run_inference_loop()
+
+        self.assertEqual(mock_inference.await_count, 5)

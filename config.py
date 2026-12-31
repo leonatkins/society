@@ -16,3 +16,11 @@ if MAX_RETRIES < 0:
 INFERENCE_TIMEOUT = float(os.getenv("INFERENCE_TIMEOUT", "120.0"))
 if not math.isfinite(INFERENCE_TIMEOUT) or INFERENCE_TIMEOUT <= 0:
     raise ValueError("INFERENCE_TIMEOUT must be finite and positive")
+
+MAX_CONSECUTIVE_FAILURES = int(os.getenv("MAX_CONSECUTIVE_FAILURES", "3"))
+if MAX_CONSECUTIVE_FAILURES <= 0:
+    raise ValueError("MAX_CONSECUTIVE_FAILURES must be a positive integer")
+
+INFERENCE_RECOVERY_DELAY = float(os.getenv("INFERENCE_RECOVERY_DELAY", "5.0"))
+if not math.isfinite(INFERENCE_RECOVERY_DELAY) or INFERENCE_RECOVERY_DELAY <= 0:
+    raise ValueError("INFERENCE_RECOVERY_DELAY must be finite and positive")

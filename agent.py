@@ -1,5 +1,13 @@
+import asyncio
+
+from openai import (
+    APIConnectionError,
+    InternalServerError,
+    RateLimitError,
+)
 from openai.types.chat import ChatCompletionMessageParam, ChatCompletionUserMessageParam
 
+from config import INFERENCE_RECOVERY_DELAY, MAX_CONSECUTIVE_FAILURES
 from inference import generate_response, print_full_result
 
 MAX_INFERENCE_CALLS = 10
@@ -33,11 +41,37 @@ class Agent:
 
     async def run_inference_loop(self) -> None:
         print(f"[{self.name}] Starting inference")
-        for _ in range(MAX_INFERENCE_CALLS):
-            result = await generate_response(self.messages)
+        inference_calls = 0
+        consecutive_errors = 0
+        while True:
+            try:
+                result = await generate_response(self.messages)
+            except (
+                APIConnectionError,
+                InternalServerError,
+                RateLimitError,
+            ) as error:
+                print(f"[{self.name}] {type(error).__name__}: {error}")
+
+                consecutive_errors += 1
+
+                if consecutive_errors >= MAX_CONSECUTIVE_FAILURES:
+                    print(
+                        f"[{self.name}] Maximum consecutive inference failure limit of {MAX_CONSECUTIVE_FAILURES} reached"
+                    )
+                    break
+
+                await asyncio.sleep(INFERENCE_RECOVERY_DELAY)
+                continue
+
+            inference_calls += 1
+            consecutive_errors = 0
+
             print_full_result(result)
 
             if not result.has_tool_calls:
                 break
-        else:
-            print(f"Maximum iteration limit of {MAX_INFERENCE_CALLS} reached.")
+
+            if inference_calls >= MAX_INFERENCE_CALLS:
+                print(f"Maximum iteration limit of {MAX_INFERENCE_CALLS} reached")
+                break
