@@ -16,15 +16,19 @@ This roadmap is a proposed development sequence, not a fixed deadline or a claim
 - [x] Environment configuration and inference statistics
 - [x] README and dependency requirements
 
-## Phase 1 — Reliable continuous autonomy (next)
+## Phase 1 — Reliable continuous autonomy (in progress)
 
-- [ ] Handle malformed tool arguments, unknown tools, and tool execution errors.
-- [ ] Handle inference failures with bounded retries and backoff.
-- [ ] Isolate agent failures and support graceful shutdown.
-- [ ] Separate a bounded inference turn from the continuous agent lifecycle.
+- [x] Validate tool argument JSON, argument types, registered tool names, and function signatures.
+- [x] Handle retryable inference failures with SDK retries, a consecutive failure limit, and a recovery delay.
+- [x] Separate bounded inference sessions from the continuous agent lifecycle, with explicit completion, failure, and limit outcomes.
+- [x] Run agents continuously with fixed delays between sessions.
+- [x] Configure request timeouts and retry/recovery limits through environment variables.
+- [x] Add mocked agent tests covering recovery, limits, concurrency, cancellation, and continuous execution.
+- [ ] Add automated tests for tool execution and argument validation.
+- [ ] Define handling for exceptions raised inside registered tool implementations.
 - [ ] Introduce agent-controlled sleeping and waiting without busy loops.
-- [ ] Attribute logs to individual agents and configure execution limits.
-- [ ] Add automated tests using mocked inference.
+- [ ] Complete agent failure isolation and graceful shutdown handling.
+- [ ] Attribute all inference logs to individual agents and make remaining execution limits configurable.
 
 **Exit criteria:** Multiple agents can repeatedly act, wait, recover from isolated failures, and shut down cleanly without requiring repeated human prompts.
 
@@ -90,4 +94,4 @@ This roadmap is a proposed development sequence, not a fixed deadline or a claim
 
 ## Current focus
 
-Phase 1: make the existing inference prototype reliable, then introduce continuous execution and waiting. Do not expand the world until the agent lifecycle is stable.
+Phase 1: the two-agent prototype now runs continuously with bounded inference sessions, retryable error recovery, and automated agent tests. The next focus is tool-execution testing and agent-controlled waiting, followed by completing lifecycle reliability. Do not expand the world until the agent lifecycle is stable.
