@@ -46,7 +46,7 @@ class Agent:
 
         self.messages.append(user_message)
 
-    async def run_inference_loop(self) -> InferenceOutcome:
+    async def run_inference_session(self) -> InferenceOutcome:
         print(f"[{self.name}] Starting inference")
         inference_calls = 0
         consecutive_errors = 0

@@ -52,7 +52,7 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.INFERENCE_RECOVERY_DELAY", 0),
             patch("agent.MAX_INFERENCE_CALLS", 10),
         ):
-            outcome = await agent.run_inference_loop()
+            outcome = await agent.run_inference_session()
 
         self.assertEqual(outcome, InferenceOutcome.COMPLETED)
         self.assertEqual(mock_inference.await_count, 5)
@@ -76,7 +76,7 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.MAX_INFERENCE_CALLS", 3),
             patch("agent.generate_response", use_tools),
         ):
-            outcome = await agent.run_inference_loop()
+            outcome = await agent.run_inference_session()
 
         self.assertEqual(outcome, InferenceOutcome.LIMIT)
         self.assertEqual(use_tools.await_count, 3)
@@ -92,7 +92,7 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.generate_response", mock_inference),
             self.assertRaises(ValueError),
         ):
-            await agent.run_inference_loop()
+            await agent.run_inference_session()
 
         self.assertEqual(mock_inference.await_count, 1)
 
@@ -143,8 +143,8 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.INFERENCE_RECOVERY_DELAY", 0.01),
         ):
             jupiter_outcome, saturn_outcome = await asyncio.gather(
-                jupiter.run_inference_loop(),
-                saturn.run_inference_loop(),
+                jupiter.run_inference_session(),
+                saturn.run_inference_session(),
             )
 
         self.assertEqual(
@@ -174,7 +174,7 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
         mock_inference = AsyncMock(side_effect=simulate_inference)
 
         with patch("agent.generate_response", mock_inference):
-            inference_loop = asyncio.create_task(agent.run_inference_loop())
+            inference_loop = asyncio.create_task(agent.run_inference_session())
             await asyncio.wait_for(inference_started.wait(), timeout=2)
             inference_loop.cancel()
 
@@ -216,7 +216,7 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.MAX_CONSECUTIVE_FAILURES", 3),
             patch("agent.INFERENCE_RECOVERY_DELAY", 0),
         ):
-            outcome = await agent.run_inference_loop()
+            outcome = await agent.run_inference_session()
 
         self.assertEqual(outcome, InferenceOutcome.LIMIT)
         self.assertEqual(mock_inference.await_count, 5)
@@ -235,7 +235,7 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.MAX_CONSECUTIVE_FAILURES", 3),
             patch("agent.INFERENCE_RECOVERY_DELAY", 0),
         ):
-            outcome = await agent.run_inference_loop()
+            outcome = await agent.run_inference_session()
 
         self.assertEqual(outcome, InferenceOutcome.FAILED)
         self.assertEqual(mock_inference.await_count, 3)

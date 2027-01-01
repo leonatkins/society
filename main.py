@@ -16,8 +16,8 @@ assert agent2.messages[-1]["role"] == "user"
 
 async def main():
     await asyncio.gather(
-        agent1.run_inference_loop(),
-        agent2.run_inference_loop(),
+        agent1.run_inference_session(),
+        agent2.run_inference_session(),
     )
 
 
