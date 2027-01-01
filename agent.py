@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from dataclasses import dataclass
 from enum import Enum, auto
 
@@ -10,7 +11,7 @@ from openai import (
 from openai.types.chat import ChatCompletionMessageParam, ChatCompletionUserMessageParam
 
 from config import INFERENCE_RECOVERY_DELAY, MAX_CONSECUTIVE_FAILURES
-from inference import generate_response, print_full_result
+from inference import generate_response, log_inference_results
 
 MAX_INFERENCE_CALLS = 10
 GLOBAL_SYSTEM_PROMPT = """
@@ -38,6 +39,7 @@ class InferenceSessionResult:
 class Agent:
     def __init__(self, name: str) -> None:
         self.name = name
+        self.logger = logging.getLogger(self.name)
 
         self.messages: list[ChatCompletionMessageParam] = [
             {
@@ -55,7 +57,7 @@ class Agent:
         self.messages.append(user_message)
 
     async def run_inference_session(self) -> InferenceSessionResult:
-        print(f"[{self.name}] Starting inference")
+        self.logger.info("Starting inference")
         inference_calls = 0
         consecutive_errors = 0
         while True:
@@ -66,13 +68,14 @@ class Agent:
                 InternalServerError,
                 RateLimitError,
             ) as error:
-                print(f"[{self.name}] {type(error).__name__}: {error}")
+                self.logger.warning("%s: %s", type(error).__name__, error)
 
                 consecutive_errors += 1
 
                 if consecutive_errors >= MAX_CONSECUTIVE_FAILURES:
-                    print(
-                        f"[{self.name}] Maximum consecutive inference failure limit of {MAX_CONSECUTIVE_FAILURES} reached"
+                    self.logger.error(
+                        "Maximum consecutive inference failure limit of %s reached",
+                        MAX_CONSECUTIVE_FAILURES,
                     )
                     return InferenceSessionResult(SessionOutcome.FAILED)
 
@@ -82,7 +85,7 @@ class Agent:
             inference_calls += 1
             consecutive_errors = 0
 
-            print_full_result(result)
+            log_inference_results(result, self.logger)
 
             if result.wait_duration is not None:
                 return InferenceSessionResult(
@@ -93,8 +96,8 @@ class Agent:
                 return InferenceSessionResult(SessionOutcome.COMPLETED)
 
             if inference_calls >= MAX_INFERENCE_CALLS:
-                print(
-                    f"[{self.name}] Maximum iteration limit of {MAX_INFERENCE_CALLS} reached"
+                self.logger.warning(
+                    "Maximum iteration limit of %s reached", MAX_INFERENCE_CALLS
                 )
                 return InferenceSessionResult(SessionOutcome.LIMIT)
 
@@ -103,14 +106,14 @@ class Agent:
             session_result = await self.run_inference_session()
 
             if session_result.outcome == SessionOutcome.FAILED:
-                print(f"[{self.name}] Session failed")
+                self.logger.warning("Session failed")
                 await asyncio.sleep(5)
             elif (
                 session_result.outcome == SessionOutcome.WAITING
                 and session_result.wait_duration is not None
             ):
-                print(
-                    f"[{self.name}] Waiting for {session_result.wait_duration:.2f} seconds"
+                self.logger.info(
+                    "Waiting for %.2f seconds", session_result.wait_duration
                 )
                 await asyncio.sleep(session_result.wait_duration)
             else:

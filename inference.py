@@ -1,3 +1,4 @@
+import logging
 import time
 from dataclasses import dataclass
 from typing import cast
@@ -11,6 +12,8 @@ from openai.types.chat import (
 
 from config import API_KEY, BASE_URL, INFERENCE_TIMEOUT, MAX_RETRIES, MODEL_ID
 from tools import execute_tool, tools
+
+logger = logging.getLogger(__name__)
 
 client = AsyncOpenAI(
     base_url=BASE_URL,
@@ -54,7 +57,7 @@ async def generate_response(
     elapsed = time.perf_counter() - start
 
     message = response.choices[0].message
-    print(message.model_dump_json(indent=2))
+    logger.debug(message.model_dump_json(indent=2))
 
     usage = response.usage
 
@@ -98,22 +101,24 @@ async def generate_response(
     )
 
 
-def print_full_result(result: InferenceResult) -> None:
-    tokens = result.completion_tokens
-    elapsed = result.elapsed
+def log_inference_results(
+    result: InferenceResult,
+    logger: logging.Logger,
+) -> None:
 
-    print(result.content)
-    print(f"\nInference time: {elapsed:.2f}s")
-    print(f"Input tokens: {result.prompt_tokens}")
-    print(f"Output tokens: {tokens}")
-    print(f"Total tokens: {result.total_tokens}")
-    print(
-        f"Wait duration: {result.wait_duration}{('s' if result.wait_duration else '')}"
-    )
+    if result.content and result.content.strip():
+        logger.info(result.content)
+    logger.debug("Inference time: %.2fs", result.elapsed)
+    logger.debug("Input tokens: %s", result.prompt_tokens)
+    logger.debug("Output tokens: %s", result.completion_tokens)
+    logger.debug("Total tokens: %s", result.total_tokens)
 
     speed = result.speed
 
     if speed is not None:
-        print(f"Effective speed: {speed:.2f} tokens/s")
+        logger.debug("Effective speed: %s tokens/s", speed)
     else:
-        print("Effective speed: unavailable")
+        logger.debug("Effective speed: unavailable")
+
+    if result.wait_duration is not None:
+        logger.debug("Wait duration: %.2f", result.wait_duration)
