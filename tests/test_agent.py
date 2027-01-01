@@ -239,3 +239,32 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(outcome, InferenceOutcome.FAILED)
         self.assertEqual(mock_inference.await_count, 3)
+
+    async def test_continuous_execution(self) -> None:
+        agent = Agent("Jupiter")
+        session_completed = asyncio.Event()
+        session_count = 0
+
+        async def simulate_session() -> InferenceOutcome:
+            nonlocal session_count
+            session_count += 1
+
+            if session_count >= 3:
+                session_completed.set()
+
+            return InferenceOutcome.COMPLETED
+
+        mock_session = AsyncMock(side_effect=simulate_session)
+
+        with patch("agent.Agent.run_inference_session", mock_session):
+            task = asyncio.create_task(agent.run())
+
+            await asyncio.wait_for(session_completed.wait(), timeout=5)
+
+            task.cancel()
+
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        self.assertEqual(mock_session.await_count, 3)
+        self.assertTrue(task.cancelled())

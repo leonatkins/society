@@ -82,3 +82,12 @@ class Agent:
             if inference_calls >= MAX_INFERENCE_CALLS:
                 print(f"Maximum iteration limit of {MAX_INFERENCE_CALLS} reached")
                 return InferenceOutcome.LIMIT
+
+    async def run(self) -> None:
+        while True:
+            outcome = await self.run_inference_session()
+
+            if outcome == InferenceOutcome.FAILED:
+                await asyncio.sleep(5)
+            else:
+                await asyncio.sleep(1)
