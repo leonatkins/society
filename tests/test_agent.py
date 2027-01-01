@@ -6,7 +6,7 @@ import httpx2
 from openai import APITimeoutError
 from openai.types.chat import ChatCompletionMessageParam
 
-from agent import Agent, InferenceOutcome
+from agent import Agent, InferenceSessionResult, SessionOutcome
 from inference import InferenceResult
 
 
@@ -52,9 +52,9 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.INFERENCE_RECOVERY_DELAY", 0),
             patch("agent.MAX_INFERENCE_CALLS", 10),
         ):
-            outcome = await agent.run_inference_session()
+            session_result = await agent.run_inference_session()
 
-        self.assertEqual(outcome, InferenceOutcome.COMPLETED)
+        self.assertEqual(session_result.outcome, SessionOutcome.COMPLETED)
         self.assertEqual(mock_inference.await_count, 5)
 
     async def test_inference_limit(self) -> None:
@@ -76,9 +76,9 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.MAX_INFERENCE_CALLS", 3),
             patch("agent.generate_response", use_tools),
         ):
-            outcome = await agent.run_inference_session()
+            session_result = await agent.run_inference_session()
 
-        self.assertEqual(outcome, InferenceOutcome.LIMIT)
+        self.assertEqual(session_result.outcome, SessionOutcome.LIMIT)
         self.assertEqual(use_tools.await_count, 3)
 
     async def test_unexpected_exception(self) -> None:
@@ -142,7 +142,7 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.MAX_CONSECUTIVE_FAILURES", 3),
             patch("agent.INFERENCE_RECOVERY_DELAY", 0.01),
         ):
-            jupiter_outcome, saturn_outcome = await asyncio.gather(
+            jupiter_session_result, saturn_session_result = await asyncio.gather(
                 jupiter.run_inference_session(),
                 saturn.run_inference_session(),
             )
@@ -156,8 +156,8 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-        self.assertEqual(jupiter_outcome, InferenceOutcome.COMPLETED)
-        self.assertEqual(saturn_outcome, InferenceOutcome.COMPLETED)
+        self.assertEqual(jupiter_session_result.outcome, SessionOutcome.COMPLETED)
+        self.assertEqual(saturn_session_result.outcome, SessionOutcome.COMPLETED)
         self.assertEqual(mock_inference.await_count, 3)
 
     async def test_cancellation(self) -> None:
@@ -216,9 +216,9 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.MAX_CONSECUTIVE_FAILURES", 3),
             patch("agent.INFERENCE_RECOVERY_DELAY", 0),
         ):
-            outcome = await agent.run_inference_session()
+            session_result = await agent.run_inference_session()
 
-        self.assertEqual(outcome, InferenceOutcome.LIMIT)
+        self.assertEqual(session_result.outcome, SessionOutcome.LIMIT)
         self.assertEqual(mock_inference.await_count, 5)
 
     async def test_failure_limit(self) -> None:
@@ -235,9 +235,9 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.MAX_CONSECUTIVE_FAILURES", 3),
             patch("agent.INFERENCE_RECOVERY_DELAY", 0),
         ):
-            outcome = await agent.run_inference_session()
+            session_result = await agent.run_inference_session()
 
-        self.assertEqual(outcome, InferenceOutcome.FAILED)
+        self.assertEqual(session_result.outcome, SessionOutcome.FAILED)
         self.assertEqual(mock_inference.await_count, 3)
 
     async def test_continuous_execution(self) -> None:
@@ -245,14 +245,14 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
         session_completed = asyncio.Event()
         session_count = 0
 
-        async def simulate_session() -> InferenceOutcome:
+        async def simulate_session() -> InferenceSessionResult:
             nonlocal session_count
             session_count += 1
 
             if session_count >= 3:
                 session_completed.set()
 
-            return InferenceOutcome.COMPLETED
+            return InferenceSessionResult(SessionOutcome.COMPLETED)
 
         mock_session = AsyncMock(side_effect=simulate_session)
 
@@ -268,3 +268,45 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(mock_session.await_count, 3)
         self.assertTrue(task.cancelled())
+
+    async def test_waiting_outcome(self) -> None:
+        agent = Agent("Jupiter")
+
+        mock_response = AsyncMock(
+            return_value=InferenceResult(
+                has_tool_calls=True,
+                wait_duration=10,
+                content="",
+                elapsed=1,
+                prompt_tokens=1,
+                completion_tokens=1,
+                total_tokens=1,
+            )
+        )
+
+        with patch("agent.generate_response", mock_response):
+            session_result = await agent.run_inference_session()
+
+        self.assertEqual(session_result.wait_duration, 10)
+        self.assertEqual(session_result.outcome, SessionOutcome.WAITING)
+        self.assertEqual(mock_response.await_count, 1)
+
+    async def test_agent_waiting(self) -> None:
+        agent = Agent("Jupiter")
+
+        mock_session = AsyncMock(
+            return_value=InferenceSessionResult(
+                SessionOutcome.WAITING, wait_duration=10
+            )
+        )
+
+        mock_sleep = AsyncMock(side_effect=asyncio.CancelledError)
+
+        with (
+            patch("agent.Agent.run_inference_session", mock_session),
+            patch("agent.asyncio.sleep", mock_sleep),
+            self.assertRaises(asyncio.CancelledError),
+        ):
+            await agent.run()
+
+        mock_sleep.assert_awaited_once_with(10)

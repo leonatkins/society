@@ -28,6 +28,7 @@ class InferenceResult:
     completion_tokens: int | None
     total_tokens: int | None
     has_tool_calls: bool
+    wait_duration: float | None = None
 
     @property
     def speed(self) -> float | None:
@@ -64,20 +65,25 @@ async def generate_response(
 
     messages.append(assistant_message)
 
+    wait_duration: float | None = None
+
     if message.tool_calls:
         for tool_call in message.tool_calls:
             if tool_call.type != "function":
                 continue
 
-            content = execute_tool(
+            tool_result = execute_tool(
                 tool_call.function.name, tool_call.function.arguments
             )
 
             tool_message: ChatCompletionToolMessageParam = {
                 "role": "tool",
                 "tool_call_id": tool_call.id,
-                "content": content,
+                "content": tool_result.content,
             }
+
+            if tool_result.wait_duration is not None:
+                wait_duration = max(wait_duration or 0, tool_result.wait_duration)
 
             messages.append(tool_message)
 
@@ -88,6 +94,7 @@ async def generate_response(
         completion_tokens=usage.completion_tokens if usage else None,
         total_tokens=usage.total_tokens if usage else None,
         has_tool_calls=bool(message.tool_calls),
+        wait_duration=wait_duration,
     )
 
 
@@ -100,6 +107,9 @@ def print_full_result(result: InferenceResult) -> None:
     print(f"Input tokens: {result.prompt_tokens}")
     print(f"Output tokens: {tokens}")
     print(f"Total tokens: {result.total_tokens}")
+    print(
+        f"Wait duration: {result.wait_duration}{('s' if result.wait_duration else '')}"
+    )
 
     speed = result.speed
 

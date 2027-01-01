@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import dataclass
 from enum import Enum, auto
 
 from openai import (
@@ -21,10 +22,17 @@ You do not need to demonstrate their usage.
 """
 
 
-class InferenceOutcome(Enum):
+class SessionOutcome(Enum):
     COMPLETED = auto()
     FAILED = auto()
     LIMIT = auto()
+    WAITING = auto()
+
+
+@dataclass
+class InferenceSessionResult:
+    outcome: SessionOutcome
+    wait_duration: float | None = None
 
 
 class Agent:
@@ -46,7 +54,7 @@ class Agent:
 
         self.messages.append(user_message)
 
-    async def run_inference_session(self) -> InferenceOutcome:
+    async def run_inference_session(self) -> InferenceSessionResult:
         print(f"[{self.name}] Starting inference")
         inference_calls = 0
         consecutive_errors = 0
@@ -66,7 +74,7 @@ class Agent:
                     print(
                         f"[{self.name}] Maximum consecutive inference failure limit of {MAX_CONSECUTIVE_FAILURES} reached"
                     )
-                    return InferenceOutcome.FAILED
+                    return InferenceSessionResult(SessionOutcome.FAILED)
 
                 await asyncio.sleep(INFERENCE_RECOVERY_DELAY)
                 continue
@@ -76,18 +84,34 @@ class Agent:
 
             print_full_result(result)
 
+            if result.wait_duration is not None:
+                return InferenceSessionResult(
+                    SessionOutcome.WAITING, wait_duration=result.wait_duration
+                )
+
             if not result.has_tool_calls:
-                return InferenceOutcome.COMPLETED
+                return InferenceSessionResult(SessionOutcome.COMPLETED)
 
             if inference_calls >= MAX_INFERENCE_CALLS:
-                print(f"Maximum iteration limit of {MAX_INFERENCE_CALLS} reached")
-                return InferenceOutcome.LIMIT
+                print(
+                    f"[{self.name}] Maximum iteration limit of {MAX_INFERENCE_CALLS} reached"
+                )
+                return InferenceSessionResult(SessionOutcome.LIMIT)
 
     async def run(self) -> None:
         while True:
-            outcome = await self.run_inference_session()
+            session_result = await self.run_inference_session()
 
-            if outcome == InferenceOutcome.FAILED:
+            if session_result.outcome == SessionOutcome.FAILED:
+                print(f"[{self.name}] Session failed")
                 await asyncio.sleep(5)
+            elif (
+                session_result.outcome == SessionOutcome.WAITING
+                and session_result.wait_duration is not None
+            ):
+                print(
+                    f"[{self.name}] Waiting for {session_result.wait_duration:.2f} seconds"
+                )
+                await asyncio.sleep(session_result.wait_duration)
             else:
                 await asyncio.sleep(1)
