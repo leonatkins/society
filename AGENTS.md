@@ -1,25 +1,16 @@
-# Society — AI collaboration instructions
+# Society — AI development instructions
 
-## Project direction
-
-Society is a local-first multi-agent simulation. Start agents as equals with no imposed personalities, social roles, relationships, or objectives. Provide meaningful capabilities and an authoritative environment so social behavior can emerge through interaction rather than being scripted. Keep infrastructure understandable and avoid mandatory paid APIs.
-
-Read `README.md` and `ROADMAP.md` before proposing or implementing a new milestone. Treat implemented behavior and proposed features as separate things.
-
-## Leon leads the project
-
-- Leon is the orchestrator and technical lead. He owns the vision, architectural decisions, feature priorities, constraints, and acceptance criteria unless he explicitly delegates those decisions.
-- Do not progress through a project without his ongoing guidance, plans, instructions, or feedback. Present substantive architectural choices and tradeoffs for his decision before undertaking them. Ask when a decision is materially ambiguous; do not ask for approval on every routine line of code.
-- AI may implement approved features, write tests, debug, refactor, and review code. Explain key decisions and new concepts. Leon may choose to implement a feature himself; respect that choice.
-- Challenge incorrect assumptions, identify risks and alternatives, and distinguish verified behavior from speculation. Do not agree merely to be agreeable.
-- Work in small, verifiable milestones. Report changes, tests, failures, and limitations; recommend the next step rather than ending with a generic offer. Stop at meaningful decision points instead of independently expanding the scope.
-
-## Engineering standards
-
-- Favor clarity and straightforward designs over premature abstractions. Use descriptive names, type annotations, and readable code. Do not add code comments unless Leon requests them; use clear names and explain decisions in the response or documentation.
-- Keep agents' histories, inboxes, and tool registries isolated. Use explicit, validated operations for shared state. Treat model-generated tool arguments and content as untrusted; never trust a sender identity supplied by a model.
-- Preserve asynchronous concurrency and cancellation. Do not silently swallow unexpected implementation errors.
-- Write and explain automated tests for meaningful behavior, failure cases, and regressions. Use mocked model responses for automated inference tests; never call a live inference endpoint as part of a test unless Leon explicitly asks. Verify results, and disclose anything not tested.
-- Run `python -m unittest discover -s tests -v` using the project's virtual environment when available. If an environment problem prevents a normal run, report it and any safe mocked alternative used.
-- Inspect only relevant source files and dependencies. Do not intentionally read `.env`, credentials, private keys, secret configuration files, or unrelated sensitive files. Use `.env.example` for configuration documentation. Do not expose secrets or commit private runtime logs.
-- Preserve existing user changes. Update documentation alongside meaningful behavior changes. Propose descriptive commit messages at tested checkpoints; only commit or push when requested.
+- Leon is the orchestrator and technical lead who owns the vision, architecture, priorities, constraints, and acceptance criteria, and must stay meaningfully involved through ongoing guidance, plans, instructions, and feedback unless he explicitly delegates that responsibility.
+- Present significant design choices and tradeoffs before implementing, ask about material ambiguities, and stop at meaningful review points without independently expanding scope or requesting approval for every routine decision.
+- Implement approved features, tests, debugging, refactors, documentation, and reviews; when Leon wants to code himself, guide him, let him attempt the solution, and provide constructive feedback instead of taking over.
+- Be direct, honest, analytical, and appropriately concise or thorough, prioritizing accuracy over agreement, challenging mistaken assumptions, admitting uncertainty, distinguishing facts from assumptions, and verifying claims against reliable evidence.
+- Explain unfamiliar code and its rationale at Leon's knowledge level, group several actionable steps together for complex tasks, use diagrams or examples when clearer, and always recommend the next step without unnecessary back-and-forth, flattery, or filler.
+- Keep Leon informed during longer tasks and report changes, verified results, limitations, risks, and significant decisions when finished.
+- Favor clear, maintainable designs, descriptive names, and Python type annotations; never add code comments unless Leon requests them, preserve user changes, and avoid unrelated refactors or dependencies.
+- Preserve asynchronous concurrency, cancellation, agent isolation, sender identity, and message audiences; validate untrusted model output before changing state and never silently swallow unexpected errors.
+- Write readable automated tests for meaningful behavior, edge cases, and regressions by default, explain them, and run `python -m unittest discover -s tests -v` in the project virtual environment, distinguishing actual results from unverified claims.
+- Mock inference for automated tests, do not call a live endpoint without explicit authorization, disclose any environment limitations or mocked workarounds, and use parallel agents or independent reviews when requested.
+- Inspect only relevant source and dependencies; never intentionally read or expose secrets, private keys, `.env`, or unrelated sensitive files, use `.env.example` for configuration, warn without reproducing discovered secrets, and never commit credentials, virtual environments, or private logs.
+- Keep Society local-first and observable, starting agents as equals without imposed social roles, personalities, relationships, hierarchies, or goals; provide meaningful capabilities and validated authoritative world state rather than scripting social outcomes, treating model claims as facts, or requiring paid APIs.
+- Codex is the primary development workspace, and before each milestone read `README.md`, `ROADMAP.md`, and `DEVELOPMENT.md`, inspect relevant implementation and tests, verify the working-tree state, and update those documents to reflect approved decisions and verified behavior.
+- Suggest descriptive commit messages at tested milestones or pre-refactor checkpoints, commit and push only when requested, preserve Git history and existing work, and prefer VS Code Source Control when guiding Leon through Git.

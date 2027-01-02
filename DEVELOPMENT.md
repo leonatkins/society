@@ -1,26 +1,19 @@
 # Society — Development and runtime setup
 
-## Recommended workflow
+## Workflow
 
-Use local Codex for development on both computers, GitHub as the source of truth for shared code, and LM Studio for local model inference. The recommended development model is GPT-6.3 Astra at Medium reasoning, if available in the Codex model picker. That is the coding model, not the model running inside Society.
+Use local Codex on both computers, GitHub for code synchronization, and LM Studio for the simulated agents' inference; see [AGENTS.md](AGENTS.md) for Leon's orchestration rules and [ROADMAP.md](ROADMAP.md) for the current milestone.
 
-Leon directs architecture, priorities, and acceptance criteria; AI implements and tests approved plans. See [AGENTS.md](AGENTS.md) for the collaboration rules and [ROADMAP.md](ROADMAP.md) for the current milestone.
+| Coding model | Recommended use |
+| --- | --- |
+| GPT-6.2 Sol Medium | Daily planning, coding, tests, routine debugging, documentation |
+| GPT-6.3 Astra Medium | Complex architecture, difficult debugging, critical reviews |
 
-```text
-MacBook Air: society/ (development)
-                    ↕ GitHub
-Windows PC:  society/ (development)
-                    ↓ tested, committed version
-             society-run/ (stable simulation)
-                    ↕
-             LM Studio on Windows (local inference)
-```
+Use Sol for most tasks and Astra for difficult ones (suggested 80/20 split); Astra Medium is the single-model alternative if quality outweighs usage. These are coding models, not the LM Studio model running Society. ChatGPT is optional for supplementary discussion.
 
 ## macOS — MacBook Air
 
-The existing repository is located at `~/dev/society`. Open that folder in local Codex or VS Code. Do not clone over an existing working directory.
-
-For a fresh environment, install Python 3.13 and Git, then run:
+Open `~/dev/society` in Codex; do not clone over the existing checkout. Install Git and Python 3.13, then prepare a fresh environment:
 
 ```bash
 cd ~/dev/society
@@ -30,22 +23,16 @@ python -m pip install -r requirements.txt
 test -f .env || cp .env.example .env
 ```
 
-Select `.venv` as the Python interpreter in VS Code. Configure `.env` locally with the selected LM Studio server URL, model ID, and server-appropriate API key. If LM Studio runs on the Mac, use `http://localhost:1234/v1` when it is configured on port 1234. If inference runs on the Windows PC, use its reachable, authorized private-network endpoint instead; do not expose the server publicly just to develop remotely.
-
-Run the tests before starting a live simulation:
+Configure `.env` with the LM Studio endpoint, model ID, and appropriate API key. Use `http://localhost:1234/v1` for a local server on port 1234 or an authorized private-network endpoint when using the PC remotely. Select `.venv` in VS Code if needed.
 
 ```bash
 python -m unittest discover -s tests -v
 python main.py
 ```
 
-Stop the simulation with `Ctrl+C`. Mocked tests do not need an active model server. Live execution does.
+## Windows — PC (proposed setup)
 
-## Windows — development PC
-
-The intended Windows machine has an RTX 5080, 64 GB of RAM, and a Ryzen 7 9800X3D. Use the GPU for LM Studio inference while Codex works on the Python repository. The exact performance and number of concurrently processed agent requests depend on the model, inference server settings, and available resources.
-
-Install Git, Python 3.13, Codex, and LM Studio. In PowerShell, create two sibling checkouts (only clone into directories that do not already contain a checkout):
+Install Git, Python 3.13, Codex, and LM Studio. Use the RTX 5080 for inference while developing in a separate checkout. Clone only if the directories do not already exist:
 
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\dev" | Out-Null
@@ -54,62 +41,43 @@ git clone https://github.com/leonatkins/society.git society
 git clone https://github.com/leonatkins/society.git society-run
 ```
 
-### Development checkout: `society`
+Prepare each checkout independently:
 
 ```powershell
-Set-Location "$HOME\dev\society"
-py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+foreach ($folder in @("society", "society-run")) {
+    Set-Location "$HOME\dev\$folder"
+    py -3.13 -m venv .venv
+    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+    if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+}
 ```
 
-Open this directory in local Codex. Configure its `.env` using LM Studio's local server URL, model ID, and appropriate API key. Select its virtual environment in VS Code if using the editor.
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
-
-Use this checkout for planning, implementation, tests, debugging, commits, and short live experiments. Do not run two live simulations unintentionally.
-
-### Stable runtime checkout: `society-run`
+Configure both `.env` files with the local LM Studio endpoint, loaded model ID and appropriate API key. Open `society` in Codex for development and tests; keep `society-run` for approved stable versions, not feature edits. Start LM Studio and load a tool-capable model, then run the simulation in its own terminal:
 
 ```powershell
 Set-Location "$HOME\dev\society-run"
-py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-```
-
-Configure this checkout's own `.env` with the local LM Studio endpoint (typically `http://localhost:1234/v1`), the loaded model ID, and the server-appropriate API key. Start LM Studio's OpenAI-compatible server and load a model supporting tool calling. Then use a separate PowerShell window to run the simulation:
-
-```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe main.py
 ```
 
-This is the stable copy: do not open it as the Codex development workspace or make feature edits in it. Its running Python process and log file are independent of the development checkout. Both checkouts can use the same LM Studio server, but live inference workloads will compete for server resources.
+Do not accidentally run two live simulations: they would compete for inference resources. Actual throughput depends on the model, server settings, and hardware.
 
-## Controlling simulation speed
+## Simulation control
 
-Set `MIN_INFERENCE_INTERVAL=5.0` in the runtime checkout's `.env`, for example, to space each agent's application-level inference-request starts by at least five seconds. The default is `0.0` (no extra pacing). Restart Society after changing configuration. This interval applies independently to each agent, including tool follow-ups; it does not change the host clock or rate-limit SDK-internal retries. Messages wake waiting agents, but their next requests still respect the interval. Longer inference or sleep durations already count toward the interval.
+Set `MIN_INFERENCE_INTERVAL=5.0` in `.env` to space each agent's inference-request starts by at least five seconds (default `0.0`); restart to apply. This includes tool follow-ups, but not SDK-internal retries or simulated time. Incoming messages interrupt waits without bypassing pacing; long inference or sleep durations count toward the interval. Use `rich.highlighter.NullHighlighter()` if disabling Rich's automatic highlighting is desired; `None` uses the default.
 
-## Switching computers
+## Synchronization and deployment
 
-1. Run tests and review the changes on the active development machine.
-2. Commit the accepted milestone and push to GitHub. Use VS Code Source Control if preferred.
-3. On the other machine, confirm that its development checkout has no uncommitted work, then pull the latest changes.
+Review and test, then commit and push accepted changes with Leon's approval. On the other computer, verify a clean checkout before pulling:
 
 ```bash
 git status --short
 git pull --ff-only
 ```
 
-If the pull cannot fast-forward or there are local changes, stop and resolve them before continuing. Do not force-push or overwrite another checkout. Keep `.venv`, `.env`, and `society.log` local to each directory; they are not synchronized through Git. Codex conversation history is not synchronized by Git either. The repository documentation provides the durable project context.
+Do not overwrite local changes or diverging history. Git synchronizes repository files, not `.env`, `.venv`, runtime logs, or AI conversation history.
 
-## Deploying a new stable simulation version
-
-Only update the runtime checkout after approving and pushing a tested version to `main`. Keep the running simulation stopped during the update; it does not hot-reload changes. Currently restarting loses agent conversation histories and pending inbox messages because they are held in memory.
-
-In the runtime PowerShell window, stop the simulation with `Ctrl+C`, then:
+Update the stable Windows runtime only after a tested version reaches `main`; stop the existing process with `Ctrl+C` first, because there is no hot reload or durable agent memory yet:
 
 ```powershell
 Set-Location "$HOME\dev\society-run"
@@ -120,15 +88,6 @@ git pull --ff-only origin main
 git rev-parse HEAD
 ```
 
-If the checkout is clean and the tests pass, restart `main.py`. Record the displayed commit SHA when comparing simulation runs. `society.log` contains agent conversation content and debug information; preserve it separately if needed and never commit it. The runtime configuration and logs remain local across Git updates.
+Restart `main.py` only if the checkout is clean and tests pass. Record the commit SHA for comparisons; retain private logs locally, never in Git.
 
-## Daily development cycle
-
-1. Leon selects the milestone and provides design guidance.
-2. Codex proposes an implementation plan, including tradeoffs and acceptance criteria.
-3. Leon approves or revises the plan.
-4. Codex implements and tests in the development checkout.
-5. Leon reviews results and gives feedback.
-6. Commit and push the accepted changes; update the stable runtime only when ready to observe the new behavior.
-
-The Windows setup is a proposed configuration, not a claim that the machine or its runtime checkout has already been configured.
+Normal tests require configuration but not a live model. In the attached ChatGPT environment, a missing SOCKS proxy dependency (`socksio`) previously prevented SDK import; mocked SDK initialization was used as a disclosed offline fallback, not as proof of live behavior. Do not bypass environment restrictions.

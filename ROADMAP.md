@@ -51,9 +51,10 @@ This roadmap is a proposed development sequence, not a fixed deadline or a claim
 - [x] Interrupt explicit waits and ordinary idle delays on incoming messages; report interrupted waits to the agent.
 - [x] Queue messages during active requests and process them at the next inference boundary, without interrupting recovery delays or bypassing pacing.
 - [x] Test group and broadcast wake-ups, cancellation, timeouts, message order, pacing and validation using mocked inference.
-- [ ] Observe the updated communication and pacing behavior in a live four-agent simulation.
+- [x] Observe live private messages and a wait-interruption log with the updated implementation.
+- [ ] Explicitly verify live selected-recipient messaging, broadcasts, and configured inference pacing.
 
-**Exit criteria:** Four agents can initiate and respond to conversations without repeated human mediation, with observable delivery and defined wake-up behavior. The original prototype demonstrated live communication. Group messaging, broadcasting, and immediate wake-ups have now been implemented and tested with mocked inference; live verification of these additions remains. No physical environment exists yet.
+**Exit criteria:** Four agents can initiate and respond to conversations without repeated human mediation, with observable delivery and defined wake-up behavior. The original prototype demonstrated live communication. Group messaging, broadcasting, and immediate wake-ups have been implemented and tested with mocked inference. Leon subsequently observed an interrupted wait and private-message output; end-to-end live verification of group messaging, broadcasts, and configured pacing remains. No physical environment exists yet.
 
 ## Phase 3 — Shared simulated environment
 
@@ -106,6 +107,6 @@ These ideas are not an active development phase. Revisit them only if Leon choos
 
 ## Current focus
 
-The communication prototype now supports selected-recipient group messages, broadcasts, interruptible waiting, and configurable per-agent inference pacing. Automated tests exercise delivery, ordering, wake-up, cancellation, and pacing. The new features have not yet been verified against a live model. A previous live run showed spontaneous coordination, but also repetitive conversation and claims about imaginary physical actions; no shared physical world exists yet.
+The communication prototype now supports selected-recipient group messages, broadcasts, interruptible waiting, and configurable per-agent inference pacing. Automated tests exercise delivery, ordering, wake-up, cancellation, and pacing. All 86 automated tests passed using a mocked SDK constructor at commit `ffdc7a4`. Leon later supplied a terminal screenshot showing wait interruption and private-message output; the full group, broadcast, and pacing behavior has not yet been explicitly verified against a live model. A previous live run showed spontaneous coordination, but also repetitive conversation and claims about imaginary physical actions; no shared physical world exists yet.
 
-**Recommended next decision:** Observe the updated four-agent simulation at a chosen pacing interval. Assess message volume, model tool-call reliability, and whether wake-ups behave as intended. Then decide how to address the remaining lifecycle reliability work before planning minimal authoritative world state. Leon owns these decisions; AI may implement and test the approved milestones.
+**Recommended next decision:** Observe the updated four-agent simulation at a chosen pacing interval (five seconds is a suggested starting point, not an imposed setting). Verify that group and broadcast tool calls reach the intended audience, assess message volume and model tool-call reliability, and confirm request timing. Recognize that agents may choose not to broadcast spontaneously; if needed, use a temporary, explicitly approved stimulus to test that capability. Then decide how to address the remaining lifecycle reliability work before planning minimal authoritative world state. Leon owns these decisions; AI may implement and test the approved milestones.

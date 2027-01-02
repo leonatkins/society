@@ -20,11 +20,11 @@ Society is currently in **Phase 2: Inter-agent communication**, with an implemen
 | Shared world state and physical actions | Planned |
 | Persistent memory and human-agent communication | Planned |
 
-A live four-agent run demonstrated independent communication and spontaneous coordination. Their descriptions of exploration or physical actions are not evidence of actual simulated actions: there is no authoritative physical world yet. Conversation histories and inboxes exist only in memory and are lost on restart.
+A live four-agent run demonstrated independent communication and spontaneous coordination. After the interruptible-wait milestone, Leon also observed live wait-interruption messages and color-coded private communication in the terminal. Live group/broadcast behavior and configured request pacing still need explicit verification. Their descriptions of exploration or physical actions are not evidence of actual simulated actions: there is no authoritative physical world yet. Conversation histories and inboxes exist only in memory and are lost on restart.
 
 See the [development roadmap](ROADMAP.md) for completed milestones and proposed next steps. See [AGENTS.md](AGENTS.md) for the development workflow.
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for the macOS and Windows setups, cross-device Git synchronization, and separate stable runtime checkout.
+See [DEVELOPMENT.md](DEVELOPMENT.md) for the macOS and Windows setups, cross-device Git synchronization, separate stable runtime checkout, and the recommended model workflow in Codex, the primary development workspace after the handoff. Leon leads design and reviews each milestone; AI implements and tests approved changes.
 
 ## Architecture
 
@@ -178,7 +178,7 @@ After installing dependencies and setting the configuration variables above, run
 python -m unittest discover -s tests -v
 ```
 
-The tests mock inference responses and do not require a running model server. They cover the agent lifecycle, tool validation and schemas, registration and isolation, message provenance and FIFO delivery, group and broadcast delivery, logging formats, interruptible waits, per-agent pacing, configuration validation, and the agent messaging pipeline through mocked model responses. Tests can also be discovered through the VS Code Testing view.
+The tests mock inference responses and do not require a running model server. At the interruptible-wait/group-messaging milestone (commit `ffdc7a4`), all 86 tests passed with the SDK constructor mocked in the attached execution environment. The ordinary test run in that environment was blocked during SDK import by a missing SOCKS proxy dependency (`socksio`); this was not a live inference test. They cover the agent lifecycle, tool validation and schemas, registration and isolation, message provenance and FIFO delivery, group and broadcast delivery, logging formats, interruptible waits, per-agent pacing, configuration validation, and the agent messaging pipeline through mocked model responses. Tests can also be discovered through the VS Code Testing view.
 
 ## Design Principles
 
