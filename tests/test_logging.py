@@ -19,7 +19,7 @@ class TestAgentFormatter(unittest.TestCase):
         )
 
     def make_formatter(self) -> AgentFormatter:
-        return AgentFormatter("%(name)s: %(message)s")
+        return AgentFormatter({"Jupiter": "cyan"}, "%(name)s: %(message)s")
 
     def test_agent_color(self) -> None:
         record = self.make_record("Jupiter", "Hello!")
@@ -34,12 +34,12 @@ class TestAgentFormatter(unittest.TestCase):
         self.assertEqual(formatter.format(record), "Leon: test")
 
     def test_message_escaping(self) -> None:
-        record = self.make_record("Saturn", "[green]Hello[/green]")
+        record = self.make_record("Jupiter", "[green]Hello[/green]")
         formatter = self.make_formatter()
 
         self.assertEqual(
             Text.from_markup(formatter.format(record)).plain,
-            "Saturn: [green]Hello[/green]",
+            "Jupiter: [green]Hello[/green]",
         )
 
     def test_record_preservation(self) -> None:

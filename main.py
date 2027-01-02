@@ -5,19 +5,21 @@ from rich.logging import RichHandler
 
 from agent import Agent
 from logging_utils import AgentFormatter
+from society import Society
 
 logger = logging.getLogger(__name__)
 
-agent1 = Agent("Jupiter")
-agent2 = Agent("Saturn")
+society = Society()
 
-assert agent1.messages is not agent2.messages
+agents = {
+    "Jupiter": "#ffad50",
+    "Saturn": "#ffff00",
+    "Mars": "#ff0000",
+    "Neptune": "#31cfff",
+}
 
-agent1.add_user_message("Hello, Jupiter. Introduce yourself!")
-agent2.add_user_message("Hi, Saturn. Wait for 10 seconds.")
-
-assert len(agent1.messages) == 2
-assert agent2.messages[-1]["role"] == "user"
+for name, color in agents.items():
+    society.register_agent(Agent(name), color)
 
 
 async def main():
@@ -38,7 +40,9 @@ async def main():
         datefmt="%H:%M:%S",
     )
 
-    terminal_handler.setFormatter(AgentFormatter("%(name)s: %(message)s"))
+    terminal_handler.setFormatter(
+        AgentFormatter(society.agent_colors, "%(name)s: %(message)s")
+    )
     file_handler.setFormatter(formatter)
 
     logging.basicConfig(
@@ -50,10 +54,7 @@ async def main():
 
     logger.info("Society started")
 
-    await asyncio.gather(
-        agent1.run(),
-        agent2.run(),
-    )
+    await society.run()
 
 
 if __name__ == "__main__":
