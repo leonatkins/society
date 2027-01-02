@@ -16,32 +16,39 @@ This roadmap is a proposed development sequence, not a fixed deadline or a claim
 - [x] Environment configuration and inference statistics
 - [x] README and dependency requirements
 
-## Phase 1 — Reliable continuous autonomy (in progress)
+## Phase 1 — Reliable continuous autonomy (core implemented; reliability follow-ups remain)
 
 - [x] Validate tool argument JSON, argument types, registered tool names, and function signatures.
 - [x] Handle retryable inference failures with SDK retries, a consecutive failure limit, and a recovery delay.
-- [x] Separate bounded inference sessions from the continuous agent lifecycle, with explicit completion, failure, and limit outcomes.
+- [x] Separate bounded inference sessions from the continuous agent lifecycle, with explicit completion, failure, limit, and waiting outcomes.
 - [x] Run agents continuously with fixed delays between sessions.
 - [x] Configure request timeouts and retry/recovery limits through environment variables.
 - [x] Add mocked agent tests covering recovery, limits, concurrency, cancellation, and continuous execution.
-- [ ] Add automated tests for tool execution and argument validation.
+- [x] Add automated tests for tool execution and argument validation.
 - [ ] Define handling for exceptions raised inside registered tool implementations.
-- [ ] Introduce agent-controlled sleeping and waiting without busy loops.
+- [x] Introduce agent-controlled sleeping and waiting without busy loops.
+- [x] Handle normal operator interruption with a clean shutdown message.
 - [ ] Complete agent failure isolation and graceful shutdown handling.
-- [ ] Attribute all inference logs to individual agents and make remaining execution limits configurable.
+- [x] Add per-agent terminal logging, debug file logging, and color configuration.
+- [ ] Attribute remaining raw inference logs to individual agents and make remaining execution limits configurable.
 
 **Exit criteria:** Multiple agents can repeatedly act, wait, recover from isolated failures, and shut down cleanly without requiring repeated human prompts.
 
-## Phase 2 — Inter-agent communication
+## Phase 2 — Inter-agent communication (working prototype; in progress)
 
-- [ ] Expand the simulation to four independently identified agents.
-- [ ] Provide tools to discover other agents and send messages.
-- [ ] Implement per-agent inboxes and message delivery.
-- [ ] Define how incoming messages wake waiting agents.
-- [ ] Preserve message provenance and prevent impersonation.
-- [ ] Test concurrent messaging and delivery behavior.
+- [x] Expand the simulation to four independently identified agents.
+- [x] Provide the roster of other agents when the society starts.
+- [x] Introduce per-agent tool registries and generate schemas from function annotations.
+- [x] Provide a messaging tool with a bound sender identity, recipient and content validation, and immutable message records.
+- [x] Implement FIFO per-agent inboxes and independent message delivery.
+- [x] Translate incoming messages into model-readable events with sender provenance.
+- [x] Make successful communication visible in color-coded terminal logs and plain-text file logs.
+- [x] Test messaging schemas, sender spoofing rejection, invalid arguments, inbox isolation, delivery order, logging and the mocked inference-to-inbox pipeline.
+- [x] Observe four agents initiate and respond to messages in a live simulation without repeated human mediation.
+- [ ] Decide whether and how incoming messages interrupt an agent's waiting period; implement and test the chosen behavior.
+- [ ] Define message handling during an active inference session, and test concurrent messaging behavior as the lifecycle evolves.
 
-**Exit criteria:** Four agents can initiate and respond to conversations without human mediation, with observable message delivery.
+**Exit criteria:** Four agents can initiate and respond to conversations without repeated human mediation, with observable delivery and defined wake-up behavior. The current prototype demonstrates communication, but it does not yet provide a physical environment or immediate wake-ups.
 
 ## Phase 3 — Shared simulated environment
 
@@ -71,7 +78,7 @@ This roadmap is a proposed development sequence, not a fixed deadline or a claim
 
 **Exit criteria:** The operator and agents can communicate without requiring an elaborate governance framework.
 
-## Phase 6 — Observation and optional external access
+## Deferred ideas — Observation and optional external access (not committed scope)
 
 - [ ] Build a local web dashboard for agent activity, messages, world state, and requests.
 - [ ] Display inference costs, latency, and resource usage.
@@ -79,7 +86,7 @@ This roadmap is a proposed development sequence, not a fixed deadline or a claim
 - [ ] Explore optional read-only internet access with explicit permissions, limits, and isolation from host resources.
 - [ ] Test long-running simulations and document observed behavior.
 
-**Exit criteria:** The operator can inspect and control the simulation without modifying source code; optional external access is constrained and auditable.
+These ideas are not an active development phase. Revisit them only if Leon chooses to prioritize them.
 
 ## Engineering principles
 
@@ -94,4 +101,6 @@ This roadmap is a proposed development sequence, not a fixed deadline or a claim
 
 ## Current focus
 
-Phase 1: the two-agent prototype now runs continuously with bounded inference sessions, retryable error recovery, and automated agent tests. The next focus is tool-execution testing and agent-controlled waiting, followed by completing lifecycle reliability. Do not expand the world until the agent lifecycle is stable.
+The four-agent communication prototype is working. The terminal and log file show message sender and recipient, and the automated tests cover tool registration, delivery, provenance, and logging. A live run showed spontaneous coordination, but also repetitive conversation and claims about imaginary physical actions; no shared physical world exists yet.
+
+**Recommended next decision:** How should messages wake waiting agents? Discuss timing, cancellation, and delivery semantics before implementing the chosen approach. After this and the remaining lifecycle reliability work, plan the minimal authoritative world state together. Leon owns these decisions; AI may implement and test the approved milestones.

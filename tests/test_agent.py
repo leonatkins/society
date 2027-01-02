@@ -1,13 +1,32 @@
 import asyncio
 import unittest
+from json import loads
 from unittest.mock import AsyncMock, patch
 
 import httpx2
 from openai import APITimeoutError
-from openai.types.chat import ChatCompletionMessageParam
+from openai.types.chat import (
+    ChatCompletionFunctionToolParam,
+    ChatCompletionMessageParam,
+    ChatCompletionToolParam,
+)
 
-from agent import GLOBAL_SYSTEM_PROMPT, Agent, InferenceSessionResult, SessionOutcome
+from agent import (
+    GLOBAL_SYSTEM_PROMPT,
+    Agent,
+    InferenceSessionResult,
+    SessionOutcome,
+)
 from inference import InferenceResult
+from messages import AgentMessage
+from tools import ToolFunction, tool_registry, tools
+
+
+def message_text(message: ChatCompletionMessageParam) -> str:
+    content = message.get("content")
+    if not isinstance(content, str):
+        raise AssertionError("Expected a message with text content")
+    return content
 
 
 class TestAgentKnowledge(unittest.TestCase):
@@ -17,9 +36,10 @@ class TestAgentKnowledge(unittest.TestCase):
 
         self.assertEqual(agent.known_agents, ["Saturn", "Mars", "Neptune"])
         self.assertEqual(agent.messages[0]["role"], "system")
-        self.assertIn(GLOBAL_SYSTEM_PROMPT.strip(), agent.messages[0]["content"])
-        self.assertIn("Your name is Jupiter.", agent.messages[0]["content"])
-        self.assertIn("Other agents: Saturn, Mars, Neptune", agent.messages[0]["content"])
+        content = message_text(agent.messages[0])
+        self.assertIn(GLOBAL_SYSTEM_PROMPT.strip(), content)
+        self.assertIn("Your name is Jupiter.", content)
+        self.assertIn("Other agents: Saturn, Mars, Neptune", content)
 
     def test_known_agents_replaces_previous_roster(self) -> None:
         agent = Agent("Jupiter")
@@ -30,8 +50,9 @@ class TestAgentKnowledge(unittest.TestCase):
         agent.set_known_agents(["Jupiter", "Mars"])
 
         self.assertEqual(agent.known_agents, ["Mars"])
-        self.assertIn("Other agents: Mars", agent.messages[0]["content"])
-        self.assertNotIn("Saturn", agent.messages[0]["content"])
+        content = message_text(agent.messages[0])
+        self.assertIn("Other agents: Mars", content)
+        self.assertNotIn("Saturn", content)
         self.assertEqual(len(agent.messages), 2)
         self.assertIs(agent.messages[1], original_user_message)
 
@@ -40,10 +61,161 @@ class TestAgentKnowledge(unittest.TestCase):
         agent.set_known_agents(["Jupiter"])
 
         self.assertEqual(agent.known_agents, [])
-        self.assertIn("Other agents: None", agent.messages[0]["content"])
+        self.assertIn("Other agents: None", message_text(agent.messages[0]))
+
+
+class TestAgentInbox(unittest.TestCase):
+    def test_agent_message_translation(self) -> None:
+        agent = Agent("Saturn")
+        message = AgentMessage("Jupiter", "Saturn", 'Hello, "Saturn"!\n你好')
+
+        agent.add_agent_message(message)
+
+        chat_message = agent.messages[-1]
+        self.assertEqual(chat_message["role"], "user")
+        self.assertEqual(
+            loads(message_text(chat_message)),
+            {
+                "event": "agent_message",
+                "sender": "Jupiter",
+                "content": message.content,
+            },
+        )
+
+    def test_process_inbox_in_arrival_order(self) -> None:
+        agent = Agent("Saturn")
+        agent.add_user_message("The simulation has started")
+        original_messages = agent.messages.copy()
+        agent.inbox.put_nowait(AgentMessage("Jupiter", "Saturn", "First"))
+        agent.inbox.put_nowait(AgentMessage("Mars", "Saturn", "Second"))
+
+        agent.process_inbox()
+
+        self.assertEqual(agent.messages[:2], original_messages)
+        self.assertEqual(len(agent.messages), 4)
+        self.assertEqual(
+            [loads(message_text(message)) for message in agent.messages[2:]],
+            [
+                {
+                    "event": "agent_message",
+                    "sender": "Jupiter",
+                    "content": "First",
+                },
+                {
+                    "event": "agent_message",
+                    "sender": "Mars",
+                    "content": "Second",
+                },
+            ],
+        )
+        self.assertTrue(agent.inbox.empty())
+
+        agent.process_inbox()
+
+        self.assertEqual(len(agent.messages), 4)
+
+    def test_empty_inbox_preserves_history(self) -> None:
+        agent = Agent("Saturn")
+        original_messages = agent.messages.copy()
+
+        agent.process_inbox()
+
+        self.assertEqual(agent.messages, original_messages)
+
+
+class TestAgentTools(unittest.TestCase):
+    def make_schema(self, name: str) -> ChatCompletionFunctionToolParam:
+        return {"type": "function", "function": {"name": name}}
+
+    def sample_tool(self) -> str:
+        return "Sample result"
+
+    def test_default_tools_are_copied(self) -> None:
+        agent = Agent("Jupiter")
+
+        self.assertEqual(agent.tool_registry, tool_registry)
+        self.assertEqual(agent.tool_schemas, tools)
+        self.assertIsNot(agent.tool_registry, tool_registry)
+        self.assertIsNot(agent.tool_schemas, tools)
+
+    def test_custom_tool_registration_isolated(self) -> None:
+        jupiter = Agent("Jupiter")
+        saturn = Agent("Saturn")
+        schema = self.make_schema("sample_tool")
+        function = self.sample_tool
+
+        jupiter.register_tool(schema, function)
+
+        self.assertIs(jupiter.tool_registry["sample_tool"], function)
+        self.assertIn(schema, jupiter.tool_schemas)
+        self.assertNotIn("sample_tool", saturn.tool_registry)
+        self.assertNotIn(schema, saturn.tool_schemas)
+        self.assertNotIn("sample_tool", tool_registry)
+        self.assertNotIn(schema, tools)
+
+    def test_duplicate_custom_tool_rejected(self) -> None:
+        agent = Agent("Jupiter")
+        schema = self.make_schema("sample_tool")
+        function = self.sample_tool
+        agent.register_tool(schema, function)
+
+        with self.assertRaises(ValueError):
+            agent.register_tool(schema, lambda: "Replacement")
+
+        self.assertIs(agent.tool_registry["sample_tool"], function)
+        self.assertEqual(agent.tool_schemas.count(schema), 1)
+
+    def test_duplicate_default_tool_rejected(self) -> None:
+        agent = Agent("Jupiter")
+        original_wait = agent.tool_registry["wait"]
+        original_schemas = agent.tool_schemas.copy()
+
+        with self.assertRaises(ValueError):
+            agent.register_tool(self.make_schema("wait"), self.sample_tool)
+
+        self.assertIs(agent.tool_registry["wait"], original_wait)
+        self.assertEqual(agent.tool_schemas, original_schemas)
 
 
 class TestAgent(unittest.IsolatedAsyncioTestCase):
+    async def test_inbox_processed_before_inference(self) -> None:
+        agent = Agent("Saturn")
+        agent.inbox.put_nowait(AgentMessage("Jupiter", "Saturn", "Hello!"))
+
+        async def simulate_inference(
+            messages: list[ChatCompletionMessageParam],
+            registry: dict[str, ToolFunction],
+            schemas: list[ChatCompletionToolParam],
+        ) -> InferenceResult:
+            self.assertIs(registry, agent.tool_registry)
+            self.assertIs(schemas, agent.tool_schemas)
+            self.assertEqual(
+                loads(message_text(messages[-1])),
+                {
+                    "event": "agent_message",
+                    "sender": "Jupiter",
+                    "content": "Hello!",
+                },
+            )
+            self.assertTrue(agent.inbox.empty())
+            return InferenceResult(
+                content="Hello, Jupiter!",
+                elapsed=1.0,
+                prompt_tokens=10,
+                completion_tokens=10,
+                total_tokens=20,
+                has_tool_calls=False,
+            )
+
+        with patch(
+            "agent.generate_response",
+            AsyncMock(side_effect=simulate_inference),
+        ):
+            session_result = await agent.run_inference_session()
+
+        self.assertEqual(session_result.outcome, SessionOutcome.COMPLETED)
+        await asyncio.wait_for(agent.inbox.join(), timeout=1)
+
     async def test_recovery(self) -> None:
         agent = Agent("Jupiter")
 
@@ -66,7 +238,9 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
         )
 
         timeout_error = APITimeoutError(
-            request=httpx2.Request("POST", "http://localhost:1234/v1/chat/completions")
+            request=httpx2.Request(
+                "POST", "http://localhost:1234/v1/chat/completions"
+            )
         )
 
         mock_inference = AsyncMock(
@@ -145,17 +319,23 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
         )
 
         timeout_error = APITimeoutError(
-            request=httpx2.Request("POST", "http://localhost:1010/v1/chat/completions")
+            request=httpx2.Request(
+                "POST", "http://localhost:1010/v1/chat/completions"
+            )
         )
 
         execution_order: list[str] = []
 
         def simulate_inference(
             messages: list[ChatCompletionMessageParam],
+            registry: dict[str, ToolFunction],
+            schemas: list[ChatCompletionToolParam],
         ) -> InferenceResult:
             nonlocal jupiter_failed
 
             if messages is jupiter.messages:
+                self.assertIs(registry, jupiter.tool_registry)
+                self.assertIs(schemas, jupiter.tool_schemas)
                 if not jupiter_failed:
                     jupiter_failed = True
                     execution_order.append("Jupiter failed")
@@ -164,6 +344,8 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
                 execution_order.append("Jupiter recovered")
 
             elif messages is saturn.messages:
+                self.assertIs(registry, saturn.tool_registry)
+                self.assertIs(schemas, saturn.tool_schemas)
                 execution_order.append("Saturn succeeded")
 
             return final_result
@@ -175,7 +357,10 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             patch("agent.MAX_CONSECUTIVE_FAILURES", 3),
             patch("agent.INFERENCE_RECOVERY_DELAY", 0.01),
         ):
-            jupiter_session_result, saturn_session_result = await asyncio.gather(
+            (
+                jupiter_session_result,
+                saturn_session_result,
+            ) = await asyncio.gather(
                 jupiter.run_inference_session(),
                 saturn.run_inference_session(),
             )
@@ -189,8 +374,12 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-        self.assertEqual(jupiter_session_result.outcome, SessionOutcome.COMPLETED)
-        self.assertEqual(saturn_session_result.outcome, SessionOutcome.COMPLETED)
+        self.assertEqual(
+            jupiter_session_result.outcome, SessionOutcome.COMPLETED
+        )
+        self.assertEqual(
+            saturn_session_result.outcome, SessionOutcome.COMPLETED
+        )
         self.assertEqual(mock_inference.await_count, 3)
 
     async def test_cancellation(self) -> None:
@@ -199,6 +388,8 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
 
         async def simulate_inference(
             messages: list[ChatCompletionMessageParam],
+            registry: dict[str, ToolFunction],
+            schemas: list[ChatCompletionToolParam],
         ) -> InferenceResult:
             inference_started.set()
             await asyncio.sleep(10)
@@ -230,7 +421,9 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
         )
 
         timeout_error = APITimeoutError(
-            request=httpx2.Request("POST", "http://localhost:1000/v1/chat/completions")
+            request=httpx2.Request(
+                "POST", "http://localhost:1000/v1/chat/completions"
+            )
         )
 
         mock_inference = AsyncMock(
@@ -258,7 +451,9 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
         agent = Agent("Uranus")
 
         timeout_error = APITimeoutError(
-            request=httpx2.Request("POST", "http://localhost:1000/v1/chat/completions")
+            request=httpx2.Request(
+                "POST", "http://localhost:1000/v1/chat/completions"
+            )
         )
 
         mock_inference = AsyncMock(side_effect=[timeout_error] * 3)

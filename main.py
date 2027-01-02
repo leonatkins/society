@@ -35,7 +35,8 @@ async def main():
     file_handler = logging.FileHandler("society.log", encoding="utf-8")
     file_handler.setLevel(logging.DEBUG)
 
-    formatter = logging.Formatter(
+    file_formatter = AgentFormatter(
+        colors=None,
         fmt="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
@@ -43,7 +44,7 @@ async def main():
     terminal_handler.setFormatter(
         AgentFormatter(society.agent_colors, "%(name)s: %(message)s")
     )
-    file_handler.setFormatter(formatter)
+    file_handler.setFormatter(file_formatter)
 
     logging.basicConfig(
         level=logging.DEBUG,

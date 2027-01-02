@@ -22,5 +22,8 @@ if MAX_CONSECUTIVE_FAILURES <= 0:
     raise ValueError("MAX_CONSECUTIVE_FAILURES must be a positive integer")
 
 INFERENCE_RECOVERY_DELAY = float(os.getenv("INFERENCE_RECOVERY_DELAY", "5.0"))
-if not math.isfinite(INFERENCE_RECOVERY_DELAY) or INFERENCE_RECOVERY_DELAY <= 0:
+if (
+    not math.isfinite(INFERENCE_RECOVERY_DELAY)
+    or INFERENCE_RECOVERY_DELAY <= 0
+):
     raise ValueError("INFERENCE_RECOVERY_DELAY must be finite and positive")

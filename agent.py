@@ -2,23 +2,32 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from enum import Enum, auto
+from json import dumps
 
 from openai import (
     APIConnectionError,
     InternalServerError,
     RateLimitError,
 )
-from openai.types.chat import ChatCompletionMessageParam, ChatCompletionUserMessageParam
+from openai.types.chat import (
+    ChatCompletionFunctionToolParam,
+    ChatCompletionMessageParam,
+    ChatCompletionUserMessageParam,
+)
 
 from config import INFERENCE_RECOVERY_DELAY, MAX_CONSECUTIVE_FAILURES
 from inference import generate_response, log_inference_results
+from messages import AgentMessage
+from tools import ToolFunction, make_tool_schema, tool_registry, tools
 
 MAX_INFERENCE_CALLS = 10
 GLOBAL_SYSTEM_PROMPT = """You are an autonomous agent living in a simulated environment.
 You can use available tools to interact with your environment.
 
 Tools are optional capabilities, not objectives.
-You do not need to demonstrate their usage."""
+You do not need to demonstrate their usage
+
+Your name is an identifier and does not imply a personality, role, or objective."""
 
 
 class SessionOutcome(Enum):
@@ -48,6 +57,30 @@ class Agent:
 
         self.known_agents: list[str] = []
 
+        self.inbox: asyncio.Queue[AgentMessage] = asyncio.Queue()
+
+        self.tool_registry = tool_registry.copy()
+        self.tool_schemas = tools.copy()
+
+    def register_tool(
+        self,
+        schema: ChatCompletionFunctionToolParam,
+        function: ToolFunction,
+    ) -> None:
+        name = schema["function"]["name"]
+
+        if name in self.tool_registry:
+            raise ValueError("Tool already exists")
+
+        self.tool_registry[name] = function
+        self.tool_schemas.append(schema)
+
+    def register_function_tool(
+        self, name: str, description: str, function: ToolFunction
+    ) -> None:
+        schema = make_tool_schema(name, description, function)
+        self.register_tool(schema, function)
+
     def set_known_agents(self, names: list[str]) -> None:
         self.known_agents = [name for name in names if name != self.name]
         self.messages[0] = {
@@ -66,13 +99,40 @@ Other agents: {", ".join(self.known_agents) or "None"}""",
 
         self.messages.append(user_message)
 
+    def add_agent_message(self, message: AgentMessage) -> None:
+        content = dumps(
+            {
+                "event": "agent_message",
+                "sender": message.sender,
+                "content": message.content,
+            }
+        )
+
+        self.messages.append(
+            {
+                "role": "user",
+                "content": content,
+            }
+        )
+
+    def process_inbox(self) -> None:
+        while not self.inbox.empty():
+            message = self.inbox.get_nowait()
+            self.add_agent_message(message)
+            self.inbox.task_done()
+
     async def run_inference_session(self) -> InferenceSessionResult:
+        self.process_inbox()
         self.logger.debug("Starting inference")
         inference_calls = 0
         consecutive_errors = 0
         while True:
             try:
-                result = await generate_response(self.messages)
+                result = await generate_response(
+                    self.messages,
+                    self.tool_registry,
+                    self.tool_schemas,
+                )
             except (
                 APIConnectionError,
                 InternalServerError,
@@ -107,7 +167,8 @@ Other agents: {", ".join(self.known_agents) or "None"}""",
 
             if inference_calls >= MAX_INFERENCE_CALLS:
                 self.logger.warning(
-                    "Maximum iteration limit of %s reached", MAX_INFERENCE_CALLS
+                    "Maximum iteration limit of %s reached",
+                    MAX_INFERENCE_CALLS,
                 )
                 return InferenceSessionResult(SessionOutcome.LIMIT)
 

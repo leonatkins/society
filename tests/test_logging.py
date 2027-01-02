@@ -51,3 +51,43 @@ class TestAgentFormatter(unittest.TestCase):
         self.assertEqual(record.name, "Jupiter")
         self.assertEqual(record.msg, "Testing for %s seconds")
         self.assertEqual(record.args, (10,))
+
+    def test_recipient_color(self) -> None:
+        record = self.make_record("Jupiter", "%s", ("Hello!",))
+        record.__dict__["recipient"] = "Saturn"
+        formatter = AgentFormatter(
+            {"Jupiter": "cyan", "Saturn": "yellow"}, "%(name)s: %(message)s"
+        )
+
+        self.assertEqual(
+            formatter.format(record),
+            "[cyan]Jupiter[/cyan] → [yellow]Saturn[/yellow]: Hello!",
+        )
+
+    def test_plain_message(self) -> None:
+        record = self.make_record("Jupiter", "Waiting for %s seconds", (10,))
+        formatter = AgentFormatter(None, "%(name)s: %(message)s")
+
+        self.assertEqual(formatter.format(record), "Jupiter: Waiting for 10 seconds")
+
+    def test_plain_agent_message(self) -> None:
+        record = self.make_record("Jupiter", "%s", ("[green]Hello[/green]",))
+        record.__dict__["recipient"] = "Saturn"
+        formatter = AgentFormatter(None, "%(name)s: %(message)s")
+
+        self.assertEqual(
+            formatter.format(record), "Jupiter → Saturn: [green]Hello[/green]"
+        )
+
+    def test_file_timestamp(self) -> None:
+        record = self.make_record("Jupiter", "Hello!")
+        formatter = AgentFormatter(
+            None,
+            "%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+            datefmt="%H:%M:%S",
+        )
+
+        expected_time = formatter.formatTime(record, "%H:%M:%S")
+        self.assertEqual(
+            formatter.format(record), f"{expected_time} [INFO] Jupiter: Hello!"
+        )

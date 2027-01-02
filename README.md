@@ -6,60 +6,84 @@ The long-term goal is to observe emergent social behavior without assigning agen
 
 ## Project Status
 
-Society is currently in **Phase 1: Reliable continuous autonomy**. The prototype runs two independent, tool-enabled agents (Jupiter and Saturn) concurrently against an OpenAI-compatible inference server.
+Society is currently in **Phase 2: Inter-agent communication**, with an implemented four-agent prototype and remaining lifecycle reliability work. Jupiter, Saturn, Mars, and Neptune run concurrently against an OpenAI-compatible inference server. They can discover one another through their initial roster, exchange private messages, check the host's local time, and choose to wait.
 
 | Capability | Status |
 | --- | --- |
-| Independent agent identities and conversation histories | Implemented |
-| Local inference and automatic function calling | Implemented |
-| Concurrent, continuous agent execution | Implemented |
-| Bounded inference sessions and recovery from retryable API failures | Implemented |
-| Tool argument validation and inference statistics | Implemented |
-| Agent-controlled sleeping and waiting | Planned |
-| Inter-agent communication and shared world state | Planned |
+| Independent identities, conversation histories, and per-agent tool registries | Implemented |
+| Concurrent, continuous inference and retryable error recovery | Implemented |
+| Tool schema generation, argument validation, and inference statistics | Implemented |
+| Agent-controlled waiting | Implemented; incoming messages do not interrupt waits yet |
+| Agent discovery, inboxes, and inter-agent messaging | Implemented |
+| Sender and recipient logging in the terminal and log file | Implemented |
+| Shared world state and physical actions | Planned |
 | Persistent memory and human-agent communication | Planned |
 
-The current agents do not communicate with each other or interact with a shared simulated world. Their only available tool retrieves the host's current local date and time. Conversation histories are retained in memory while the process runs, not persisted across restarts.
+A live four-agent run demonstrated independent communication and spontaneous coordination. Their descriptions of exploration or physical actions are not evidence of actual simulated actions: there is no authoritative physical world yet. Conversation histories and inboxes exist only in memory and are lost on restart.
 
-See the [development roadmap](ROADMAP.md) for the planned sequence and milestones.
+See the [development roadmap](ROADMAP.md) for completed milestones and proposed next steps. See [AGENTS.md](AGENTS.md) for the development workflow.
 
 ## Architecture
 
-```text
-main.py
-  ├── Agent: Jupiter ─┐
-  └── Agent: Saturn ──┤
-                     └── Concurrent agent lifecycle (asyncio)
-                           └── Bounded inference session
-                                 ├── OpenAI-compatible inference server
-                                 ├── Tool validation and execution
-                                 └── Agent conversation history
+```mermaid
+flowchart TD
+    M[main.py] --> S[Society registry]
+    S --> J[Jupiter]
+    S --> SA[Saturn]
+    S --> MA[Mars]
+    S --> N[Neptune]
+    J --> I[Inference and tool execution]
+    SA --> I
+    MA --> I
+    N --> I
+    I --> L[OpenAI-compatible inference server]
+    I --> T[Agent-specific send_message tool]
+    T --> D[Society message delivery]
+    D --> Q[Recipient inbox]
+    Q --> R[Recipient conversation history]
+    D --> G[Terminal and file logging]
 ```
 
 | File | Responsibility |
 | --- | --- |
-| `main.py` | Creates agents, supplies initial prompts, and runs them concurrently. |
-| `agent.py` | Defines agent identities, conversation histories, continuous execution, session limits, and error recovery. |
-| `inference.py` | Sends asynchronous model requests, records assistant and tool messages, and collects inference statistics. |
-| `tools.py` | Defines the tool registry, validates tool arguments, and executes registered functions. |
-| `config.py` | Loads and validates environment-based configuration. |
-| `tests/` | Contains automated tests for agent behavior. |
+| `main.py` | Registers four agents and their colors, configures logging, and starts Society. |
+| `society.py` | Manages the agent registry, initial roster, concurrent execution, and message delivery. |
+| `agent.py` | Maintains identities, conversation histories, inboxes, per-agent tools, inference sessions, and lifecycle delays. |
+| `messages.py` | Defines immutable agent-to-agent message records. |
+| `inference.py` | Calls the model asynchronously, records assistant and tool messages, and reports inference statistics. |
+| `tools.py` | Generates function schemas, validates tool arguments and dispatches calls; provides time and wait tools. |
+| `logging_utils.py` | Formats messages with sender and recipient names, optionally using Rich colors. |
+| `config.py` | Loads and validates environment configuration. |
+| `tests/` | Contains unit and mocked integration tests. |
 | `.env.example` | Provides an environment configuration template. |
 | `requirements.txt` | Lists pinned Python dependencies. |
 
 ### Agent lifecycle
 
-An agent's `run()` method repeatedly calls `run_inference_session()`. Each session requests a response from the model, executes any requested function calls, and continues until one of three outcomes occurs:
+Society supplies each agent with the names of the other agents and a startup message, then runs their independent loops with `asyncio.gather`. At the start of each inference session, an agent drains its inbox into its conversation history. Inference continues until one of four outcomes occurs:
 
 | Outcome | Meaning |
 | --- | --- |
 | `COMPLETED` | The model returns a response without tool calls. |
 | `LIMIT` | The session reaches its limit of 10 successful inference calls while the model is still requesting tools. |
 | `FAILED` | The configured consecutive retryable inference failure limit is reached. |
+| `WAITING` | A successful wait tool requests a pause; multiple wait calls use the largest valid duration. |
 
-After a completed or limited session, the agent waits one second before starting another. After a failed session, it waits five seconds. These are currently fixed lifecycle delays, not agent-controlled actions. Unexpected errors are not silently swallowed.
+After a completed or limited session, the agent waits one second before starting another. After a failed session, it waits five seconds. After a waiting session, it sleeps asynchronously for the requested duration. An incoming message is queued but does not interrupt an ongoing sleep or inference session. Unexpected implementation errors propagate rather than being silently swallowed; full failure isolation is not yet implemented.
 
-Asynchronous execution allows one agent to make progress while another is awaiting inference or recovering from a retryable failure. Actual simultaneous model processing depends on the inference server and available hardware.
+Asynchronous execution allows another agent to make progress while one awaits inference, sleeps, or recovers from a retryable failure. Actual simultaneous model processing depends on the inference server and hardware.
+
+### Tools and communication
+
+| Tool | Parameters exposed to the model | Effect |
+| --- | --- | --- |
+| `get_current_time` | None | Returns the host's local date and time. |
+| `wait` | `seconds` | Requests an asynchronous pause of a positive finite duration. |
+| `send_message` | `recipient`, `content` | Validates and queues a message for a registered agent. |
+
+Each agent has its own registry and schemas. Society binds the sender identity to its messaging function when registering that agent, so the model cannot supply or override the sender argument. The recipient receives an immutable `AgentMessage` in a FIFO queue. At its next inference session, the agent translates the message into a user-role JSON event containing the sender and content. The user role is a transport convention, not an assertion that the message comes from a human. Successful delivery means queued, not read or acknowledged.
+
+Function schemas can be generated from supported scalar type annotations and `Annotated` parameter descriptions. Runtime validation still checks malformed JSON, non-object arguments, unknown tools, incorrect signatures, and tool-specific invalid values.
 
 ## Getting Started
 
@@ -119,7 +143,13 @@ Start the inference server, load the configured model, and run:
 python main.py
 ```
 
-The two agents will continuously request responses and print model output, inference latency, token counts, and effective generation speed when available. Press `Ctrl+C` to stop the process.
+The four agents run until interrupted. The terminal shows color-coded agent responses, successful sender-to-recipient message delivery, waits, and warnings at `INFO` level or above. `society.log` records plain-text logs at `DEBUG` level or above, including raw assistant responses and inference statistics when available. The log can contain conversation content and should remain private. Press `Ctrl+C` to stop the process.
+
+Example terminal message (illustrative):
+
+```text
+00:12:20 INFO     Neptune → Jupiter: What's your status?
+```
 
 ### Running tests
 
@@ -129,7 +159,7 @@ After installing dependencies and setting the configuration variables above, run
 python -m unittest discover -s tests -v
 ```
 
-The agent tests mock inference and do not require a running model server. They cover recovery, inference budgets, failure limits, concurrent progress, cancellation, unexpected exception propagation, and continuous execution. Tests can also be discovered through the VS Code Testing view.
+The tests mock inference responses and do not require a running model server. They cover the agent lifecycle, tool validation and schemas, registration and isolation, message provenance and FIFO delivery, logging formats, and the complete agent messaging pipeline through mocked model responses. Tests can also be discovered through the VS Code Testing view.
 
 ## Design Principles
 

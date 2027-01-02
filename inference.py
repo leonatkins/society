@@ -8,10 +8,11 @@ from openai.types.chat import (
     ChatCompletionAssistantMessageParam,
     ChatCompletionMessageParam,
     ChatCompletionToolMessageParam,
+    ChatCompletionToolParam,
 )
 
 from config import API_KEY, BASE_URL, INFERENCE_TIMEOUT, MAX_RETRIES, MODEL_ID
-from tools import execute_tool, tools
+from tools import ToolFunction, execute_tool
 
 logger = logging.getLogger(__name__)
 
@@ -44,13 +45,15 @@ class InferenceResult:
 
 async def generate_response(
     messages: list[ChatCompletionMessageParam],
+    registry: dict[str, ToolFunction],
+    schemas: list[ChatCompletionToolParam],
 ) -> InferenceResult:
     start = time.perf_counter()
 
     response = await client.chat.completions.create(
         model=MODEL_ID,
         messages=messages,
-        tools=tools,
+        tools=schemas,
         tool_choice="auto",
     )
 
@@ -76,7 +79,9 @@ async def generate_response(
                 continue
 
             tool_result = execute_tool(
-                tool_call.function.name, tool_call.function.arguments
+                tool_call.function.name,
+                tool_call.function.arguments,
+                registry,
             )
 
             tool_message: ChatCompletionToolMessageParam = {
@@ -86,7 +91,9 @@ async def generate_response(
             }
 
             if tool_result.wait_duration is not None:
-                wait_duration = max(wait_duration or 0, tool_result.wait_duration)
+                wait_duration = max(
+                    wait_duration or 0, tool_result.wait_duration
+                )
 
             messages.append(tool_message)
 
