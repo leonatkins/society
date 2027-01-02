@@ -42,6 +42,23 @@ class TestSociety(unittest.TestCase):
 
 
 class TestSocietyExecution(unittest.IsolatedAsyncioTestCase):
+    async def test_agents_receive_roster_before_execution(self) -> None:
+        society = Society()
+        jupiter = Agent("Jupiter")
+        saturn = Agent("Saturn")
+        society.register_agent(jupiter, "cyan")
+        society.register_agent(saturn, "yellow")
+
+        async def verify_roster() -> None:
+            self.assertEqual(jupiter.known_agents, ["Saturn"])
+            self.assertEqual(saturn.known_agents, ["Jupiter"])
+
+        with (
+            patch.object(jupiter, "run", AsyncMock(side_effect=verify_roster)),
+            patch.object(saturn, "run", AsyncMock(side_effect=verify_roster)),
+        ):
+            await society.run()
+
     async def test_concurrent_execution(self) -> None:
         society = Society()
         jupiter = Agent("Jupiter")

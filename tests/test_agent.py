@@ -6,8 +6,41 @@ import httpx2
 from openai import APITimeoutError
 from openai.types.chat import ChatCompletionMessageParam
 
-from agent import Agent, InferenceSessionResult, SessionOutcome
+from agent import GLOBAL_SYSTEM_PROMPT, Agent, InferenceSessionResult, SessionOutcome
 from inference import InferenceResult
+
+
+class TestAgentKnowledge(unittest.TestCase):
+    def test_known_agents_excludes_self(self) -> None:
+        agent = Agent("Jupiter")
+        agent.set_known_agents(["Jupiter", "Saturn", "Mars", "Neptune"])
+
+        self.assertEqual(agent.known_agents, ["Saturn", "Mars", "Neptune"])
+        self.assertEqual(agent.messages[0]["role"], "system")
+        self.assertIn(GLOBAL_SYSTEM_PROMPT.strip(), agent.messages[0]["content"])
+        self.assertIn("Your name is Jupiter.", agent.messages[0]["content"])
+        self.assertIn("Other agents: Saturn, Mars, Neptune", agent.messages[0]["content"])
+
+    def test_known_agents_replaces_previous_roster(self) -> None:
+        agent = Agent("Jupiter")
+        agent.add_user_message("Hello!")
+        original_user_message = agent.messages[1]
+
+        agent.set_known_agents(["Jupiter", "Saturn"])
+        agent.set_known_agents(["Jupiter", "Mars"])
+
+        self.assertEqual(agent.known_agents, ["Mars"])
+        self.assertIn("Other agents: Mars", agent.messages[0]["content"])
+        self.assertNotIn("Saturn", agent.messages[0]["content"])
+        self.assertEqual(len(agent.messages), 2)
+        self.assertIs(agent.messages[1], original_user_message)
+
+    def test_known_agents_empty_roster(self) -> None:
+        agent = Agent("Jupiter")
+        agent.set_known_agents(["Jupiter"])
+
+        self.assertEqual(agent.known_agents, [])
+        self.assertIn("Other agents: None", agent.messages[0]["content"])
 
 
 class TestAgent(unittest.IsolatedAsyncioTestCase):

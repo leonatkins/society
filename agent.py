@@ -14,13 +14,11 @@ from config import INFERENCE_RECOVERY_DELAY, MAX_CONSECUTIVE_FAILURES
 from inference import generate_response, log_inference_results
 
 MAX_INFERENCE_CALLS = 10
-GLOBAL_SYSTEM_PROMPT = """
-You are an autonomous agent living in a simulated environment.
+GLOBAL_SYSTEM_PROMPT = """You are an autonomous agent living in a simulated environment.
 You can use available tools to interact with your environment.
 
 Tools are optional capabilities, not objectives.
-You do not need to demonstrate their usage.
-"""
+You do not need to demonstrate their usage."""
 
 
 class SessionOutcome(Enum):
@@ -44,9 +42,21 @@ class Agent:
         self.messages: list[ChatCompletionMessageParam] = [
             {
                 "role": "system",
-                "content": f"{GLOBAL_SYSTEM_PROMPT}\n\nYour name is {self.name}.",
+                "content": f"{GLOBAL_SYSTEM_PROMPT}\n\nYour name: {self.name}",
             }
         ]
+
+        self.known_agents: list[str] = []
+
+    def set_known_agents(self, names: list[str]) -> None:
+        self.known_agents = [name for name in names if name != self.name]
+        self.messages[0] = {
+            "role": "system",
+            "content": f"""{GLOBAL_SYSTEM_PROMPT.strip()}
+
+Your name is {self.name}.
+Other agents: {", ".join(self.known_agents) or "None"}""",
+        }
 
     def add_user_message(self, content: str) -> None:
         user_message: ChatCompletionUserMessageParam = {

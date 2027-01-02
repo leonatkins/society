@@ -21,4 +21,9 @@ class Society:
         return list(self.agents.keys())
 
     async def run(self) -> None:
-        await asyncio.gather(*[agent.run() for agent in self.agents.values()])
+        names = self.get_agent_names()
+
+        for agent in self.agents.values():
+            agent.set_known_agents(names)
+
+        await asyncio.gather(*(agent.run() for agent in self.agents.values()))
