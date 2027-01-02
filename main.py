@@ -1,7 +1,10 @@
 import asyncio
 import logging
 
+from rich.logging import RichHandler
+
 from agent import Agent
+from logging_utils import AgentFormatter
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +21,13 @@ assert agent2.messages[-1]["role"] == "user"
 
 
 async def main():
-    terminal_handler = logging.StreamHandler()
+    terminal_handler = RichHandler(
+        show_time=True,
+        show_level=True,
+        show_path=False,
+        log_time_format="%H:%M:%S",
+        markup=True,
+    )
     terminal_handler.setLevel(logging.INFO)
 
     file_handler = logging.FileHandler("society.log", encoding="utf-8")
@@ -29,13 +38,15 @@ async def main():
         datefmt="%H:%M:%S",
     )
 
-    terminal_handler.setFormatter(formatter)
+    terminal_handler.setFormatter(AgentFormatter("%(name)s: %(message)s"))
     file_handler.setFormatter(formatter)
 
     logging.basicConfig(
         level=logging.DEBUG,
         handlers=[terminal_handler, file_handler],
     )
+
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
 
     logger.info("Society started")
 
@@ -45,4 +56,8 @@ async def main():
     )
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        logger.info("Society stopped")
