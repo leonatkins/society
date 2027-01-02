@@ -23,6 +23,8 @@ A live four-agent run demonstrated independent communication and spontaneous coo
 
 See the [development roadmap](ROADMAP.md) for completed milestones and proposed next steps. See [AGENTS.md](AGENTS.md) for the development workflow.
 
+See [DEVELOPMENT.md](DEVELOPMENT.md) for the macOS and Windows setups, cross-device Git synchronization, and separate stable runtime checkout.
+
 ## Architecture
 
 ```mermaid
