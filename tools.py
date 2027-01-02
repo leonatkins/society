@@ -35,7 +35,7 @@ def make_tool_schema(
     function: ToolFunction,
 ) -> ChatCompletionFunctionToolParam:
     signature = inspect.signature(function, eval_str=True)
-    properties: dict[str, dict[str, str]] = {}
+    properties: dict[str, dict[str, object]] = {}
     required: list[str] = []
 
     for parameter_name, parameter in signature.parameters.items():
@@ -56,12 +56,22 @@ def make_tool_schema(
 
             parameter_description = metadata[0]
 
-        json_type = JSON_SCHEMA_TYPES.get(annotation)
-
-        if json_type is None:
-            raise TypeError(f"Unsupported type for {parameter_name}")
-
-        properties[parameter_name] = {"type": json_type}
+        if get_origin(annotation) is list:
+            item_types = get_args(annotation)
+            item_type = (
+                JSON_SCHEMA_TYPES.get(item_types[0]) if len(item_types) == 1 else None
+            )
+            if item_type is None:
+                raise TypeError(f"Unsupported type for {parameter_name}")
+            properties[parameter_name] = {
+                "type": "array",
+                "items": {"type": item_type},
+            }
+        else:
+            json_type = JSON_SCHEMA_TYPES.get(annotation)
+            if json_type is None:
+                raise TypeError(f"Unsupported type for {parameter_name}")
+            properties[parameter_name] = {"type": json_type}
 
         if parameter_description is not None:
             properties[parameter_name]["description"] = parameter_description
@@ -99,7 +109,9 @@ def wait(seconds: float) -> ToolResult:
         )
 
     return ToolResult(
-        f"Wait confirmed: {seconds:.2f} seconds.", wait_duration=seconds
+        f"Wait confirmed: up to {seconds:.2f} seconds; "
+        "incoming messages can interrupt the wait.",
+        wait_duration=seconds,
     )
 
 
@@ -126,7 +138,10 @@ tools: list[ChatCompletionToolParam] = [
         "type": "function",
         "function": {
             "name": "wait",
-            "description": "Pause autonomous activity for the specified duration",
+            "description": (
+                "Pause autonomous activity for up to the specified duration; "
+                "incoming messages end the wait early"
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {

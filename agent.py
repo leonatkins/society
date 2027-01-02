@@ -3,6 +3,7 @@ import logging
 from dataclasses import dataclass
 from enum import Enum, auto
 from json import dumps
+from time import monotonic
 
 from openai import (
     APIConnectionError,
@@ -15,7 +16,11 @@ from openai.types.chat import (
     ChatCompletionUserMessageParam,
 )
 
-from config import INFERENCE_RECOVERY_DELAY, MAX_CONSECUTIVE_FAILURES
+from config import (
+    INFERENCE_RECOVERY_DELAY,
+    MAX_CONSECUTIVE_FAILURES,
+    MIN_INFERENCE_INTERVAL,
+)
 from inference import generate_response, log_inference_results
 from messages import AgentMessage
 from tools import ToolFunction, make_tool_schema, tool_registry, tools
@@ -58,6 +63,7 @@ class Agent:
         self.known_agents: list[str] = []
 
         self.inbox: asyncio.Queue[AgentMessage] = asyncio.Queue()
+        self._last_inference_started: float | None = None
 
         self.tool_registry = tool_registry.copy()
         self.tool_schemas = tools.copy()
@@ -104,16 +110,13 @@ Other agents: {", ".join(self.known_agents) or "None"}""",
             {
                 "event": "agent_message",
                 "sender": message.sender,
+                "recipients": message.recipients,
                 "content": message.content,
+                "is_broadcast": message.is_broadcast,
             }
         )
 
-        self.messages.append(
-            {
-                "role": "user",
-                "content": content,
-            }
-        )
+        self.add_user_message(content)
 
     def process_inbox(self) -> None:
         while not self.inbox.empty():
@@ -121,12 +124,50 @@ Other agents: {", ".join(self.known_agents) or "None"}""",
             self.add_agent_message(message)
             self.inbox.task_done()
 
+    async def wait_for_message(
+        self, seconds: float, *, report_interruption: bool = False
+    ) -> None:
+        start = monotonic()
+
+        try:
+            async with asyncio.timeout(seconds):
+                message = await self.inbox.get()
+        except TimeoutError:
+            return
+
+        if report_interruption:
+            elapsed = monotonic() - start
+            self.add_user_message(
+                dumps(
+                    {
+                        "event": "wait_interrupted",
+                        "requested_seconds": seconds,
+                        "elapsed_seconds": elapsed,
+                        "reason": "incoming_message",
+                    }
+                )
+            )
+            self.logger.info("Wait interrupted after %.2f seconds", elapsed)
+
+        self.add_agent_message(message)
+        self.inbox.task_done()
+
+    async def wait_for_inference_slot(self) -> None:
+        if self._last_inference_started is None:
+            return
+
+        next_start = self._last_inference_started + MIN_INFERENCE_INTERVAL
+        while (remaining := next_start - monotonic()) > 0:
+            await asyncio.sleep(remaining)
+
     async def run_inference_session(self) -> InferenceSessionResult:
-        self.process_inbox()
         self.logger.debug("Starting inference")
         inference_calls = 0
         consecutive_errors = 0
         while True:
+            await self.wait_for_inference_slot()
+            self.process_inbox()
+            self._last_inference_started = monotonic()
             try:
                 result = await generate_response(
                     self.messages,
@@ -186,6 +227,8 @@ Other agents: {", ".join(self.known_agents) or "None"}""",
                 self.logger.info(
                     "Waiting for %.2f seconds", session_result.wait_duration
                 )
-                await asyncio.sleep(session_result.wait_duration)
+                await self.wait_for_message(
+                    session_result.wait_duration, report_interruption=True
+                )
             else:
-                await asyncio.sleep(1)
+                await self.wait_for_message(1)

@@ -55,18 +55,18 @@ class TestMessageDelivery(unittest.TestCase):
         self.society.register_agent(self.mars, "red")
 
     def test_message_delivery(self) -> None:
-        self.society.send_message("Jupiter", "Saturn", "Hello!")
+        self.society.send_message("Jupiter", ["Saturn"], "Hello!")
 
         self.assertEqual(
             self.saturn.inbox.get_nowait(),
-            AgentMessage(sender="Jupiter", recipient="Saturn", content="Hello!"),
+            AgentMessage(sender="Jupiter", recipients=("Saturn",), content="Hello!"),
         )
         self.assertTrue(self.saturn.inbox.empty())
 
     def test_inbox_isolation(self) -> None:
         original_messages = self.saturn.messages.copy()
 
-        self.society.send_message("Jupiter", "Saturn", "Hello!")
+        self.society.send_message("Jupiter", ["Saturn"], "Hello!")
 
         self.assertTrue(self.jupiter.inbox.empty())
         self.assertTrue(self.mars.inbox.empty())
@@ -74,18 +74,18 @@ class TestMessageDelivery(unittest.TestCase):
         self.assertEqual(self.saturn.messages, original_messages)
 
     def test_fifo_delivery(self) -> None:
-        self.society.send_message("Jupiter", "Saturn", "First")
-        self.society.send_message("Mars", "Saturn", "Second")
-        self.society.send_message("Jupiter", "Saturn", "Third")
+        self.society.send_message("Jupiter", ["Saturn"], "First")
+        self.society.send_message("Mars", ["Saturn"], "Second")
+        self.society.send_message("Jupiter", ["Saturn"], "Third")
 
         received = [self.saturn.inbox.get_nowait() for _ in range(3)]
 
         self.assertEqual(
             received,
             [
-                AgentMessage("Jupiter", "Saturn", "First"),
-                AgentMessage("Mars", "Saturn", "Second"),
-                AgentMessage("Jupiter", "Saturn", "Third"),
+                AgentMessage("Jupiter", ("Saturn",), "First"),
+                AgentMessage("Mars", ("Saturn",), "Second"),
+                AgentMessage("Jupiter", ("Saturn",), "Third"),
             ],
         )
         self.assertTrue(self.saturn.inbox.empty())
@@ -94,7 +94,7 @@ class TestMessageDelivery(unittest.TestCase):
         for sender, recipient in [("Unknown", "Saturn"), ("Jupiter", "Unknown")]:
             with self.subTest(sender=sender, recipient=recipient):
                 with self.assertRaises(ValueError):
-                    self.society.send_message(sender, recipient, "Hello!")
+                    self.society.send_message(sender, [recipient], "Hello!")
 
         self.assertTrue(
             all(agent.inbox.empty() for agent in self.society.agents.values())
@@ -104,16 +104,78 @@ class TestMessageDelivery(unittest.TestCase):
         for content in ("", " ", "\t\n"):
             with self.subTest(content=content):
                 with self.assertRaises(ValueError):
-                    self.society.send_message("Jupiter", "Saturn", content)
+                    self.society.send_message("Jupiter", ["Saturn"], content)
 
         self.assertTrue(self.saturn.inbox.empty())
 
     def test_message_is_immutable(self) -> None:
-        self.society.send_message("Jupiter", "Saturn", "Hello!")
+        self.society.send_message("Jupiter", ["Saturn"], "Hello!")
         message = self.saturn.inbox.get_nowait()
 
         with self.assertRaises(FrozenInstanceError):
             setattr(message, "sender", "Mars")
+
+    def test_group_message_preserves_audience(self) -> None:
+        with self.assertLogs(self.jupiter.logger, level="INFO") as captured:
+            result = execute_tool(
+                "send_message",
+                '{"recipients": ["Mars", "Saturn"], "content": "Meet at noon!"}',
+                self.jupiter.tool_registry,
+            )
+
+        expected = AgentMessage("Jupiter", ("Mars", "Saturn"), "Meet at noon!")
+        self.assertEqual(result.content, "Message delivered to Mars, Saturn")
+        self.assertEqual(self.mars.inbox.get_nowait(), expected)
+        self.assertEqual(self.saturn.inbox.get_nowait(), expected)
+        self.assertTrue(self.jupiter.inbox.empty())
+        self.assertEqual(len(captured.records), 1)
+        self.assertEqual(getattr(captured.records[0], "recipients", None), expected.recipients)
+
+    def test_group_delivery_is_atomic(self) -> None:
+        cases = [
+            (["Saturn", "Unknown"], "Invalid sender or recipient"),
+            (["Saturn", "Saturn"], "Duplicate recipients"),
+            (["Saturn", "Jupiter"], "Cannot send a message to yourself"),
+            ([], "At least one recipient"),
+        ]
+        for recipients, error in cases:
+            with self.subTest(recipients=recipients):
+                with self.assertRaisesRegex(ValueError, error):
+                    self.society.send_message("Jupiter", recipients, "Hello!")
+                self.assertTrue(all(agent.inbox.empty() for agent in self.society.agents.values()))
+
+    def test_broadcast_delivery_and_logging(self) -> None:
+        with self.assertLogs(self.jupiter.logger, level="INFO") as captured:
+            result = execute_tool("broadcast_message", '{"content": "Hello, everyone!"}', self.jupiter.tool_registry)
+
+        expected = AgentMessage("Jupiter", ("Saturn", "Mars"), "Hello, everyone!", True)
+        self.assertEqual(result.content, "Message broadcast to Saturn, Mars")
+        self.assertEqual(self.saturn.inbox.get_nowait(), expected)
+        self.assertEqual(self.mars.inbox.get_nowait(), expected)
+        self.assertTrue(self.jupiter.inbox.empty())
+        self.assertEqual(len(captured.records), 1)
+        self.assertTrue(getattr(captured.records[0], "is_broadcast", False))
+
+    def test_broadcast_rejects_invalid_content_and_sender_override(self) -> None:
+        for arguments, error in [
+            ('{"content": " "}', "Message failed"),
+            ('{"content": null}', "Message failed"),
+            ('{"sender": "Mars", "content": "Hello!"}', "TypeError"),
+        ]:
+            with self.subTest(arguments=arguments):
+                result = execute_tool("broadcast_message", arguments, self.jupiter.tool_registry)
+                self.assertIn(error, result.content)
+                self.assertTrue(all(agent.inbox.empty() for agent in self.society.agents.values()))
+
+    def test_broadcast_requires_other_agents(self) -> None:
+        society = Society()
+        jupiter = Agent("Jupiter")
+        society.register_agent(jupiter, "cyan")
+
+        result = execute_tool("broadcast_message", '{"content": "Hello!"}', jupiter.tool_registry)
+
+        self.assertIn("At least one recipient", result.content)
+        self.assertTrue(jupiter.inbox.empty())
 
 
 class TestMessagingTool(unittest.TestCase):
@@ -139,25 +201,41 @@ class TestMessagingTool(unittest.TestCase):
                     {
                         "type": "object",
                         "properties": {
-                            "recipient": {
-                                "type": "string",
-                                "description": "Name of the receiving agent",
+                            "recipients": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "Names of the receiving agents",
                             },
                             "content": {
                                 "type": "string",
                                 "description": "Content of the message",
                             },
                         },
-                        "required": ["recipient", "content"],
+                        "required": ["recipients", "content"],
                         "additionalProperties": False,
                     },
                 )
 
         self.assertNotIn("send_message", tool_registry)
+        self.assertNotIn("broadcast_message", tool_registry)
         self.assertIsNot(
             self.jupiter.tool_registry["send_message"],
             self.saturn.tool_registry["send_message"],
         )
+
+    def test_broadcast_schema_has_only_content(self) -> None:
+        for agent in (self.jupiter, self.saturn):
+            schema = next(
+                schema["function"] for schema in agent.tool_schemas
+                if schema["type"] == "function" and schema["function"]["name"] == "broadcast_message"
+            )
+            self.assertEqual(schema.get("parameters"), {
+                "type": "object",
+                "properties": {"content": {"type": "string", "description": "Content of the message"}},
+                "required": ["content"],
+                "additionalProperties": False,
+            })
+        self.assertIsNot(self.jupiter.tool_registry["broadcast_message"], self.saturn.tool_registry["broadcast_message"])
 
     def test_bound_sender_identity(self) -> None:
         for sender, recipient in (
@@ -167,7 +245,7 @@ class TestMessagingTool(unittest.TestCase):
             with self.subTest(sender=sender.name):
                 result = execute_tool(
                     "send_message",
-                    f'{{"recipient": "{recipient.name}", "content": "Hello!"}}',
+                    f'{{"recipients": ["{recipient.name}"], "content": "Hello!"}}',
                     sender.tool_registry,
                 )
 
@@ -175,14 +253,14 @@ class TestMessagingTool(unittest.TestCase):
                 self.assertIsNone(result.wait_duration)
                 self.assertEqual(
                     recipient.inbox.get_nowait(),
-                    AgentMessage(sender.name, recipient.name, "Hello!"),
+                    AgentMessage(sender.name, (recipient.name,), "Hello!"),
                 )
                 self.assertTrue(sender.inbox.empty())
 
     def test_sender_override_rejected(self) -> None:
         result = execute_tool(
             "send_message",
-            '{"sender": "Saturn", "recipient": "Saturn", "content": "Hello!"}',
+            '{"sender": "Saturn", "recipients": ["Saturn"], "content": "Hello!"}',
             self.jupiter.tool_registry,
         )
 
@@ -192,10 +270,12 @@ class TestMessagingTool(unittest.TestCase):
 
     def test_invalid_tool_arguments(self) -> None:
         cases = [
-            ('{"recipient": "Unknown", "content": "Hello!"}', "Invalid sender or recipient"),
-            ('{"recipient": "Saturn", "content": " "}', "Content cannot be empty"),
-            ('{"recipient": 10, "content": "Hello!"}', "recipient must be a string"),
-            ('{"recipient": "Saturn", "content": true}', "content must be a string"),
+            ('{"recipients": ["Unknown"], "content": "Hello!"}', "Invalid sender or recipient"),
+            ('{"recipients": ["Saturn"], "content": " "}', "Content cannot be empty"),
+            ('{"recipients": 10, "content": "Hello!"}', "Recipients must be a list of strings"),
+            ('{"recipients": "Saturn", "content": "Hello!"}', "Recipients must be a list of strings"),
+            ('{"recipients": ["Saturn", 10], "content": "Hello!"}', "Recipients must be a list of strings"),
+            ('{"recipients": ["Saturn"], "content": true}', "content must be a string"),
         ]
 
         for arguments, expected in cases:
@@ -209,19 +289,19 @@ class TestMessagingTool(unittest.TestCase):
 
     def test_delivery_log(self) -> None:
         with self.assertLogs(self.jupiter.logger, level="INFO") as captured:
-            self.society.send_message("Jupiter", "Saturn", "Hello!")
+            self.society.send_message("Jupiter", ["Saturn"], "Hello!")
 
         self.assertEqual(len(captured.records), 1)
         record = captured.records[0]
         self.assertEqual(record.name, "Jupiter")
-        self.assertEqual(getattr(record, "recipient", None), "Saturn")
+        self.assertEqual(getattr(record, "recipients", None), ("Saturn",))
         self.assertEqual(record.getMessage(), "Hello!")
 
     def test_failed_delivery_not_logged(self) -> None:
         with self.assertNoLogs(self.jupiter.logger, level="INFO"):
             result = execute_tool(
                 "send_message",
-                '{"recipient": "Unknown", "content": "Hello!"}',
+                '{"recipients": ["Unknown"], "content": "Hello!"}',
                 self.jupiter.tool_registry,
             )
 
@@ -229,6 +309,29 @@ class TestMessagingTool(unittest.TestCase):
 
 
 class TestSocietyExecution(unittest.IsolatedAsyncioTestCase):
+    async def test_group_and_broadcast_wake_only_recipients(self) -> None:
+        society = Society()
+        agents = {name: Agent(name) for name in ("Jupiter", "Saturn", "Mars", "Neptune")}
+        for agent in agents.values():
+            society.register_agent(agent, "cyan")
+
+        waiting = {name: asyncio.create_task(agents[name].wait_for_message(60)) for name in ("Saturn", "Mars", "Neptune")}
+        try:
+            await asyncio.sleep(0)
+            society.send_message("Jupiter", ["Saturn", "Mars"], "Group message")
+            await asyncio.wait_for(asyncio.gather(waiting["Saturn"], waiting["Mars"]), timeout=1)
+            self.assertFalse(waiting["Neptune"].done())
+            self.assertTrue(agents["Neptune"].inbox.empty())
+
+            society.broadcast_message("Jupiter", "Broadcast")
+            await asyncio.wait_for(waiting["Neptune"], timeout=1)
+            self.assertEqual(agents["Saturn"].inbox.qsize(), 1)
+            self.assertEqual(agents["Mars"].inbox.qsize(), 1)
+        finally:
+            for task in waiting.values():
+                task.cancel()
+            await asyncio.gather(*waiting.values(), return_exceptions=True)
+
     async def test_agents_receive_roster_before_execution(self) -> None:
         society = Society()
         jupiter = Agent("Jupiter")

@@ -54,7 +54,7 @@ class TestAgentFormatter(unittest.TestCase):
 
     def test_recipient_color(self) -> None:
         record = self.make_record("Jupiter", "%s", ("Hello!",))
-        record.__dict__["recipient"] = "Saturn"
+        record.__dict__["recipients"] = ("Saturn",)
         formatter = AgentFormatter(
             {"Jupiter": "cyan", "Saturn": "yellow"}, "%(name)s: %(message)s"
         )
@@ -70,9 +70,34 @@ class TestAgentFormatter(unittest.TestCase):
 
         self.assertEqual(formatter.format(record), "Jupiter: Waiting for 10 seconds")
 
+    def test_group_recipient_colors(self) -> None:
+        record = self.make_record("Jupiter", "%s", ("Hello!",))
+        record.__dict__["recipients"] = ("Saturn", "Mars")
+        formatter = AgentFormatter(
+            {"Jupiter": "cyan", "Saturn": "yellow", "Mars": "red"},
+            "%(name)s: %(message)s",
+        )
+
+        self.assertEqual(
+            formatter.format(record),
+            "[cyan]Jupiter[/cyan] → [yellow]Saturn[/yellow], [red]Mars[/red]: Hello!",
+        )
+        self.assertEqual(getattr(record, "recipients", None), ("Saturn", "Mars"))
+        self.assertEqual(record.name, "Jupiter")
+
+    def test_broadcast_formats(self) -> None:
+        record = self.make_record("Jupiter", "%s", ("Hello!",))
+        record.__dict__["recipients"] = ("Saturn", "Mars")
+        record.__dict__["is_broadcast"] = True
+        terminal_formatter = self.make_formatter()
+        file_formatter = AgentFormatter(None, "%(name)s: %(message)s")
+
+        self.assertEqual(terminal_formatter.format(record), "[cyan]Jupiter[/cyan] → Everyone: Hello!")
+        self.assertEqual(file_formatter.format(record), "Jupiter → Everyone (Saturn, Mars): Hello!")
+
     def test_plain_agent_message(self) -> None:
         record = self.make_record("Jupiter", "%s", ("[green]Hello[/green]",))
-        record.__dict__["recipient"] = "Saturn"
+        record.__dict__["recipients"] = ("Saturn",)
         formatter = AgentFormatter(None, "%(name)s: %(message)s")
 
         self.assertEqual(

@@ -88,6 +88,10 @@ Configure this checkout's own `.env` with the local LM Studio endpoint (typicall
 
 This is the stable copy: do not open it as the Codex development workspace or make feature edits in it. Its running Python process and log file are independent of the development checkout. Both checkouts can use the same LM Studio server, but live inference workloads will compete for server resources.
 
+## Controlling simulation speed
+
+Set `MIN_INFERENCE_INTERVAL=5.0` in the runtime checkout's `.env`, for example, to space each agent's application-level inference-request starts by at least five seconds. The default is `0.0` (no extra pacing). Restart Society after changing configuration. This interval applies independently to each agent, including tool follow-ups; it does not change the host clock or rate-limit SDK-internal retries. Messages wake waiting agents, but their next requests still respect the interval. Longer inference or sleep durations already count toward the interval.
+
 ## Switching computers
 
 1. Run tests and review the changes on the active development machine.

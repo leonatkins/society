@@ -21,8 +21,9 @@ This roadmap is a proposed development sequence, not a fixed deadline or a claim
 - [x] Validate tool argument JSON, argument types, registered tool names, and function signatures.
 - [x] Handle retryable inference failures with SDK retries, a consecutive failure limit, and a recovery delay.
 - [x] Separate bounded inference sessions from the continuous agent lifecycle, with explicit completion, failure, limit, and waiting outcomes.
-- [x] Run agents continuously with fixed delays between sessions.
+- [x] Run agents continuously with idle delays between sessions and fixed recovery delays.
 - [x] Configure request timeouts and retry/recovery limits through environment variables.
+- [x] Configure independent per-agent inference-request pacing through `MIN_INFERENCE_INTERVAL`.
 - [x] Add mocked agent tests covering recovery, limits, concurrency, cancellation, and continuous execution.
 - [x] Add automated tests for tool execution and argument validation.
 - [ ] Define handling for exceptions raised inside registered tool implementations.
@@ -45,10 +46,14 @@ This roadmap is a proposed development sequence, not a fixed deadline or a claim
 - [x] Make successful communication visible in color-coded terminal logs and plain-text file logs.
 - [x] Test messaging schemas, sender spoofing rejection, invalid arguments, inbox isolation, delivery order, logging and the mocked inference-to-inbox pipeline.
 - [x] Observe four agents initiate and respond to messages in a live simulation without repeated human mediation.
-- [ ] Decide whether and how incoming messages interrupt an agent's waiting period; implement and test the chosen behavior.
-- [ ] Define message handling during an active inference session, and test concurrent messaging behavior as the lifecycle evolves.
+- [x] Support selected-recipient group messages and broadcasts with a full immutable audience and one delivery log per send.
+- [x] Generate tool schemas for lists of scalar values and validate all recipients before delivery.
+- [x] Interrupt explicit waits and ordinary idle delays on incoming messages; report interrupted waits to the agent.
+- [x] Queue messages during active requests and process them at the next inference boundary, without interrupting recovery delays or bypassing pacing.
+- [x] Test group and broadcast wake-ups, cancellation, timeouts, message order, pacing and validation using mocked inference.
+- [ ] Observe the updated communication and pacing behavior in a live four-agent simulation.
 
-**Exit criteria:** Four agents can initiate and respond to conversations without repeated human mediation, with observable delivery and defined wake-up behavior. The current prototype demonstrates communication, but it does not yet provide a physical environment or immediate wake-ups.
+**Exit criteria:** Four agents can initiate and respond to conversations without repeated human mediation, with observable delivery and defined wake-up behavior. The original prototype demonstrated live communication. Group messaging, broadcasting, and immediate wake-ups have now been implemented and tested with mocked inference; live verification of these additions remains. No physical environment exists yet.
 
 ## Phase 3 — Shared simulated environment
 
@@ -101,6 +106,6 @@ These ideas are not an active development phase. Revisit them only if Leon choos
 
 ## Current focus
 
-The four-agent communication prototype is working. The terminal and log file show message sender and recipient, and the automated tests cover tool registration, delivery, provenance, and logging. A live run showed spontaneous coordination, but also repetitive conversation and claims about imaginary physical actions; no shared physical world exists yet.
+The communication prototype now supports selected-recipient group messages, broadcasts, interruptible waiting, and configurable per-agent inference pacing. Automated tests exercise delivery, ordering, wake-up, cancellation, and pacing. The new features have not yet been verified against a live model. A previous live run showed spontaneous coordination, but also repetitive conversation and claims about imaginary physical actions; no shared physical world exists yet.
 
-**Recommended next decision:** How should messages wake waiting agents? Discuss timing, cancellation, and delivery semantics before implementing the chosen approach. After this and the remaining lifecycle reliability work, plan the minimal authoritative world state together. Leon owns these decisions; AI may implement and test the approved milestones.
+**Recommended next decision:** Observe the updated four-agent simulation at a chosen pacing interval. Assess message volume, model tool-call reliability, and whether wake-ups behave as intended. Then decide how to address the remaining lifecycle reliability work before planning minimal authoritative world state. Leon owns these decisions; AI may implement and test the approved milestones.

@@ -11,13 +11,20 @@ from tools import tool_registry, tools
 
 
 class TestInference(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.enterContext(patch("agent.MIN_INFERENCE_INTERVAL", 0.0))
+
     async def test_agent_message_inference_pipeline(self) -> None:
         society = Society()
         jupiter = Agent("Jupiter")
         saturn = Agent("Saturn")
+        mars = Agent("Mars")
+        neptune = Agent("Neptune")
         society.register_agent(jupiter, "cyan")
         society.register_agent(saturn, "yellow")
-        jupiter.add_user_message("Send Saturn a greeting")
+        society.register_agent(mars, "red")
+        society.register_agent(neptune, "blue")
+        jupiter.add_user_message("Send private, group and broadcast messages")
 
         tool_response = ChatCompletion.model_validate(
             {
@@ -38,9 +45,25 @@ class TestInference(unittest.IsolatedAsyncioTestCase):
                                     "type": "function",
                                     "function": {
                                         "name": "send_message",
-                                        "arguments": '{"recipient": "Saturn", "content": "Hello!"}',
+                                        "arguments": '{"recipients": ["Saturn"], "content": "Hello!"}',
                                     },
-                                }
+                                },
+                                {
+                                    "id": "group-call",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "send_message",
+                                        "arguments": '{"recipients": ["Saturn", "Mars"], "content": "Group"}',
+                                    },
+                                },
+                                {
+                                    "id": "broadcast-call",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "broadcast_message",
+                                        "arguments": '{"content": "Everyone"}',
+                                    },
+                                },
                             ],
                         },
                     }
@@ -62,16 +85,22 @@ class TestInference(unittest.IsolatedAsyncioTestCase):
                 ],
             }
         )
-        mock_create = AsyncMock(side_effect=[tool_response, final_response, final_response])
+        mock_create = AsyncMock(side_effect=[tool_response] + [final_response] * 4)
 
         with patch("inference.client.chat.completions.create", mock_create):
             sender_result = await jupiter.run_inference_session()
-            self.assertEqual(saturn.inbox.qsize(), 1)
+            self.assertEqual(saturn.inbox.qsize(), 3)
+            self.assertEqual(mars.inbox.qsize(), 2)
+            self.assertEqual(neptune.inbox.qsize(), 1)
             self.assertEqual(len(saturn.messages), 1)
             receiver_result = await saturn.run_inference_session()
+            mars_result = await mars.run_inference_session()
+            neptune_result = await neptune.run_inference_session()
 
         self.assertEqual(sender_result.outcome, SessionOutcome.COMPLETED)
         self.assertEqual(receiver_result.outcome, SessionOutcome.COMPLETED)
+        self.assertEqual(mars_result.outcome, SessionOutcome.COMPLETED)
+        self.assertEqual(neptune_result.outcome, SessionOutcome.COMPLETED)
         self.assertIn(
             {
                 "role": "tool",
@@ -86,11 +115,43 @@ class TestInference(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(content, str)
         self.assertEqual(
             loads(str(content)),
-            {"event": "agent_message", "sender": "Jupiter", "content": "Hello!"},
+            {
+                "event": "agent_message", "sender": "Jupiter",
+                "recipients": ["Saturn"], "content": "Hello!", "is_broadcast": False,
+            },
         )
-        self.assertTrue(saturn.inbox.empty())
+        group_event = {
+            "event": "agent_message", "sender": "Jupiter",
+            "recipients": ["Saturn", "Mars"], "content": "Group", "is_broadcast": False,
+        }
+        broadcast_event = {
+            "event": "agent_message", "sender": "Jupiter",
+            "recipients": ["Saturn", "Mars", "Neptune"],
+            "content": "Everyone", "is_broadcast": True,
+        }
+        for agent, expected in (
+            (saturn, [group_event, broadcast_event]),
+            (mars, [group_event, broadcast_event]),
+            (neptune, [broadcast_event]),
+        ):
+            actual = [
+                loads(str(message.get("content")))
+                for message in agent.messages
+                if message["role"] == "user"
+            ]
+            self.assertEqual(actual[-len(expected):], expected)
+            self.assertTrue(agent.inbox.empty())
+
+        self.assertIn(
+            {"role": "tool", "tool_call_id": "group-call", "content": "Message delivered to Saturn, Mars"},
+            jupiter.messages,
+        )
+        self.assertIn(
+            {"role": "tool", "tool_call_id": "broadcast-call", "content": "Message broadcast to Saturn, Mars, Neptune"},
+            jupiter.messages,
+        )
         self.assertTrue(jupiter.inbox.empty())
-        self.assertEqual(mock_create.await_count, 3)
+        self.assertEqual(mock_create.await_count, 5)
 
     async def test_wait_duration_aggregation(self) -> None:
         response = ChatCompletion.model_validate(

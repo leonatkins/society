@@ -93,9 +93,25 @@ class TestToolSchema(unittest.TestCase):
             },
         )
 
+    def test_list_parameter_schema(self) -> None:
+        def sample(names: Annotated[list[str], "Agent names"], counts: list[int]) -> str:
+            return str((names, counts))
+
+        schema = make_tool_schema("sample", "Example tool", sample)
+
+        self.assertEqual(schema["function"].get("parameters"), {
+            "type": "object",
+            "properties": {
+                "names": {"type": "array", "items": {"type": "string"}, "description": "Agent names"},
+                "counts": {"type": "array", "items": {"type": "integer"}},
+            },
+            "required": ["names", "counts"],
+            "additionalProperties": False,
+        })
+
     def test_unsupported_annotation(self) -> None:
-        def sample(values: list[str]) -> str:
-            return ", ".join(values)
+        def sample(values: list[dict[str, str]]) -> str:
+            return str(values)
 
         with self.assertRaises(TypeError):
             make_tool_schema("sample", "Example tool", sample)

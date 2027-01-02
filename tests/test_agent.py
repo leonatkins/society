@@ -67,7 +67,7 @@ class TestAgentKnowledge(unittest.TestCase):
 class TestAgentInbox(unittest.TestCase):
     def test_agent_message_translation(self) -> None:
         agent = Agent("Saturn")
-        message = AgentMessage("Jupiter", "Saturn", 'Hello, "Saturn"!\n你好')
+        message = AgentMessage("Jupiter", ("Saturn",), 'Hello, "Saturn"!\n你好')
 
         agent.add_agent_message(message)
 
@@ -78,6 +78,8 @@ class TestAgentInbox(unittest.TestCase):
             {
                 "event": "agent_message",
                 "sender": "Jupiter",
+                "recipients": ["Saturn"],
+                "is_broadcast": False,
                 "content": message.content,
             },
         )
@@ -86,8 +88,8 @@ class TestAgentInbox(unittest.TestCase):
         agent = Agent("Saturn")
         agent.add_user_message("The simulation has started")
         original_messages = agent.messages.copy()
-        agent.inbox.put_nowait(AgentMessage("Jupiter", "Saturn", "First"))
-        agent.inbox.put_nowait(AgentMessage("Mars", "Saturn", "Second"))
+        agent.inbox.put_nowait(AgentMessage("Jupiter", ("Saturn",), "First"))
+        agent.inbox.put_nowait(AgentMessage("Mars", ("Saturn",), "Second"))
 
         agent.process_inbox()
 
@@ -99,11 +101,15 @@ class TestAgentInbox(unittest.TestCase):
                 {
                     "event": "agent_message",
                     "sender": "Jupiter",
+                    "recipients": ["Saturn"],
+                    "is_broadcast": False,
                     "content": "First",
                 },
                 {
                     "event": "agent_message",
                     "sender": "Mars",
+                    "recipients": ["Saturn"],
+                    "is_broadcast": False,
                     "content": "Second",
                 },
             ],
@@ -178,9 +184,12 @@ class TestAgentTools(unittest.TestCase):
 
 
 class TestAgent(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.enterContext(patch("agent.MIN_INFERENCE_INTERVAL", 0.0))
+
     async def test_inbox_processed_before_inference(self) -> None:
         agent = Agent("Saturn")
-        agent.inbox.put_nowait(AgentMessage("Jupiter", "Saturn", "Hello!"))
+        agent.inbox.put_nowait(AgentMessage("Jupiter", ("Saturn",), "Hello!"))
 
         async def simulate_inference(
             messages: list[ChatCompletionMessageParam],
@@ -194,6 +203,8 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
                 {
                     "event": "agent_message",
                     "sender": "Jupiter",
+                    "recipients": ["Saturn"],
+                    "is_broadcast": False,
                     "content": "Hello!",
                 },
             )
@@ -532,9 +543,9 @@ class TestAgent(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch("agent.Agent.run_inference_session", mock_session),
-            patch("agent.asyncio.sleep", mock_sleep),
+            patch.object(agent, "wait_for_message", mock_sleep),
             self.assertRaises(asyncio.CancelledError),
         ):
             await agent.run()
 
-        mock_sleep.assert_awaited_once_with(10)
+        mock_sleep.assert_awaited_once_with(10, report_interruption=True)

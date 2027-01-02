@@ -6,15 +6,16 @@ The long-term goal is to observe emergent social behavior without assigning agen
 
 ## Project Status
 
-Society is currently in **Phase 2: Inter-agent communication**, with an implemented four-agent prototype and remaining lifecycle reliability work. Jupiter, Saturn, Mars, and Neptune run concurrently against an OpenAI-compatible inference server. They can discover one another through their initial roster, exchange private messages, check the host's local time, and choose to wait.
+Society is currently in **Phase 2: Inter-agent communication**, with an implemented four-agent prototype and remaining lifecycle reliability work. Jupiter, Saturn, Mars, and Neptune run concurrently against an OpenAI-compatible inference server. They can discover one another through their initial roster, exchange private messages, send group messages and broadcasts, check the host's local time, and choose to wait.
 
 | Capability | Status |
 | --- | --- |
 | Independent identities, conversation histories, and per-agent tool registries | Implemented |
 | Concurrent, continuous inference and retryable error recovery | Implemented |
 | Tool schema generation, argument validation, and inference statistics | Implemented |
-| Agent-controlled waiting | Implemented; incoming messages do not interrupt waits yet |
-| Agent discovery, inboxes, and inter-agent messaging | Implemented |
+| Agent-controlled waiting and incoming-message wake-ups | Implemented |
+| Configurable per-agent inference pacing | Implemented |
+| Agent discovery, inboxes, private/group messaging, and broadcasting | Implemented |
 | Sender and recipient logging in the terminal and log file | Implemented |
 | Shared world state and physical actions | Planned |
 | Persistent memory and human-agent communication | Planned |
@@ -39,7 +40,7 @@ flowchart TD
     MA --> I
     N --> I
     I --> L[OpenAI-compatible inference server]
-    I --> T[Agent-specific send_message tool]
+    I --> T[Agent-specific messaging tools]
     T --> D[Society message delivery]
     D --> Q[Recipient inbox]
     Q --> R[Recipient conversation history]
@@ -62,7 +63,7 @@ flowchart TD
 
 ### Agent lifecycle
 
-Society supplies each agent with the names of the other agents and a startup message, then runs their independent loops with `asyncio.gather`. At the start of each inference session, an agent drains its inbox into its conversation history. Inference continues until one of four outcomes occurs:
+Society supplies each agent with the names of the other agents and a startup message, then runs their independent loops with `asyncio.gather`. Before each inference request, an agent drains its inbox into its conversation history. Messages arriving during an active model request are queued until the next request boundary. Inference continues until one of four outcomes occurs:
 
 | Outcome | Meaning |
 | --- | --- |
@@ -71,7 +72,11 @@ Society supplies each agent with the names of the other agents and a startup mes
 | `FAILED` | The configured consecutive retryable inference failure limit is reached. |
 | `WAITING` | A successful wait tool requests a pause; multiple wait calls use the largest valid duration. |
 
-After a completed or limited session, the agent waits one second before starting another. After a failed session, it waits five seconds. After a waiting session, it sleeps asynchronously for the requested duration. An incoming message is queued but does not interrupt an ongoing sleep or inference session. Unexpected implementation errors propagate rather than being silently swallowed; full failure isolation is not yet implemented.
+After a completed or limited session, the agent waits for up to one second. After a failed session, it waits five seconds. Explicit waits and normal idle delays end early when an incoming message arrives. The agent awaits its inbox with a timeout rather than polling, starting a second inference loop, or cancelling an active model request. Explicitly interrupted waits produce a `wait_interrupted` event containing the requested and elapsed durations and the reason. Retry and recovery delays are not interrupted by messages.
+
+`MIN_INFERENCE_INTERVAL` sets the minimum start-to-start spacing between application-level inference requests for each agent independently, including tool follow-ups and agent-level retries. It defaults to zero. A wake-up makes the agent eligible to resume, but does not bypass the pacing interval. Time spent in inference, waiting, or recovery counts toward the interval. SDK-internal retry attempts are managed separately. This is real-time pacing, not simulated world time.
+
+Unexpected implementation errors propagate rather than being silently swallowed; full failure isolation is not yet implemented.
 
 Asynchronous execution allows another agent to make progress while one awaits inference, sleeps, or recovers from a retryable failure. Actual simultaneous model processing depends on the inference server and hardware.
 
@@ -80,12 +85,23 @@ Asynchronous execution allows another agent to make progress while one awaits in
 | Tool | Parameters exposed to the model | Effect |
 | --- | --- | --- |
 | `get_current_time` | None | Returns the host's local date and time. |
-| `wait` | `seconds` | Requests an asynchronous pause of a positive finite duration. |
-| `send_message` | `recipient`, `content` | Validates and queues a message for a registered agent. |
+| `wait` | `seconds` | Requests an asynchronous pause of up to a positive finite duration. Incoming messages interrupt it. |
+| `send_message` | `recipients` (array of agent names), `content` | Queues a private message for one recipient or a group message for several. |
+| `broadcast_message` | `content` | Queues a message for every registered agent except the sender. |
 
-Each agent has its own registry and schemas. Society binds the sender identity to its messaging function when registering that agent, so the model cannot supply or override the sender argument. The recipient receives an immutable `AgentMessage` in a FIFO queue. At its next inference session, the agent translates the message into a user-role JSON event containing the sender and content. The user role is a transport convention, not an assertion that the message comes from a human. Successful delivery means queued, not read or acknowledged.
+Each agent has its own registry and schemas. Society binds the sender identity to both messaging functions when registering that agent, so the model cannot supply or override the sender argument. All recipients are validated before any delivery; empty, unknown, duplicate, non-string, and self-addressed recipients are rejected. Each recipient receives the same immutable `AgentMessage`, including the full recipient tuple, in their independent FIFO queue. Group audiences are selected per message; persistent named groups are not implemented.
 
-Function schemas can be generated from supported scalar type annotations and `Annotated` parameter descriptions. Runtime validation still checks malformed JSON, non-object arguments, unknown tools, incorrect signatures, and tool-specific invalid values.
+The agent translates incoming messages into user-role JSON events containing `sender`, `recipients`, `content`, `is_broadcast`, and the event type. The user role is a transport convention, not an assertion that the message comes from a human. Successful delivery means queued, not read or acknowledged. Each group send or broadcast generates one log record; the terminal labels broadcasts as Everyone, while the file records the full broadcast audience.
+
+Example tool arguments for private messaging, group messaging, and broadcasting, respectively:
+
+```jsonl
+{"recipients": ["Saturn"], "content": "Hello!"}
+{"recipients": ["Saturn", "Mars"], "content": "Let's meet."}
+{"content": "Hello, everyone!"}
+```
+
+Function schemas can be generated from supported scalar type annotations, lists of supported scalars, and `Annotated` parameter descriptions. Runtime validation still checks malformed JSON, non-object arguments, unknown tools, incorrect signatures, and tool-specific invalid values.
 
 ## Getting Started
 
@@ -132,6 +148,7 @@ Copy `.env.example` to `.env` in the project root, then configure it for your in
 | `INFERENCE_TIMEOUT` | `120.0` | Inference request timeout in seconds. |
 | `MAX_CONSECUTIVE_FAILURES` | `3` | Consecutive retryable failures allowed per inference session before it returns `FAILED`. |
 | `INFERENCE_RECOVERY_DELAY` | `5.0` | Delay in seconds between retryable failures within a session. |
+| `MIN_INFERENCE_INTERVAL` | `0.0` | Minimum seconds between consecutive inference-request starts for each agent. Set to e.g. `5.0` to slow the simulation. Must be finite and non-negative. |
 
 The SDK-level retry configuration is separate from agent-level recovery. Successful inference calls reset the agent's consecutive failure counter.
 
@@ -161,7 +178,7 @@ After installing dependencies and setting the configuration variables above, run
 python -m unittest discover -s tests -v
 ```
 
-The tests mock inference responses and do not require a running model server. They cover the agent lifecycle, tool validation and schemas, registration and isolation, message provenance and FIFO delivery, logging formats, and the complete agent messaging pipeline through mocked model responses. Tests can also be discovered through the VS Code Testing view.
+The tests mock inference responses and do not require a running model server. They cover the agent lifecycle, tool validation and schemas, registration and isolation, message provenance and FIFO delivery, group and broadcast delivery, logging formats, interruptible waits, per-agent pacing, configuration validation, and the agent messaging pipeline through mocked model responses. Tests can also be discovered through the VS Code Testing view.
 
 ## Design Principles
 

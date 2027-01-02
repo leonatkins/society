@@ -19,10 +19,15 @@ class AgentFormatter(logging.Formatter):
 
         formatted_record.name = self.color_name(record.name)
 
-        recipient = getattr(record, "recipient", None)
+        recipients = getattr(record, "recipients", ())
 
-        if recipient is not None:
-            formatted_record.name += f" → {self.color_name(recipient)}"
+        if recipients:
+            audience = ", ".join(self.color_name(name) for name in recipients)
+            if getattr(record, "is_broadcast", False):
+                audience = (
+                    "Everyone" if self.colors is not None else f"Everyone ({audience})"
+                )
+            formatted_record.name += f" → {audience}"
 
         if self.colors is not None:
             formatted_record.msg = escape(record.getMessage())
@@ -39,4 +44,4 @@ class AgentFormatter(logging.Formatter):
         if color is None:
             return escape(name)
 
-        return f"[{color}]{name}[/{color}]"
+        return f"[{color}]{escape(name)}[/{color}]"

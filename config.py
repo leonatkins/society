@@ -27,3 +27,7 @@ if (
     or INFERENCE_RECOVERY_DELAY <= 0
 ):
     raise ValueError("INFERENCE_RECOVERY_DELAY must be finite and positive")
+
+MIN_INFERENCE_INTERVAL = float(os.getenv("MIN_INFERENCE_INTERVAL", "0.0"))
+if not math.isfinite(MIN_INFERENCE_INTERVAL) or MIN_INFERENCE_INTERVAL < 0:
+    raise ValueError("MIN_INFERENCE_INTERVAL must be finite and non-negative")
